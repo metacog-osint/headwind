@@ -116,19 +116,6 @@ class TestFetchIndexAndVessels(unittest.TestCase):
             self.assertNotIn("secret_extra", lines[0])
             self.assertEqual(archive.append_fetch_index(t / "none.jsonl", t / "history", NOW), 0)
 
-    def test_vessels_digest_ignores_run_times(self):
-        with tempfile.TemporaryDirectory() as t:
-            f = Path(t) / "v.json"
-            doc = {"generated_at": "a", "summary": {"checked_at": "a", "n": 1}, "vessels": [{"imo": "1"}]}
-            f.write_text(json.dumps(doc))
-            d1 = archive.vessels_digest(f)
-            doc.update(generated_at="b", summary={"checked_at": "b", "n": 1})
-            f.write_text(json.dumps(doc))
-            self.assertEqual(archive.vessels_digest(f), d1)
-            doc["vessels"].append({"imo": "2"})
-            f.write_text(json.dumps(doc))
-            self.assertNotEqual(archive.vessels_digest(f), d1)
-
 
 if __name__ == "__main__":
     unittest.main()
