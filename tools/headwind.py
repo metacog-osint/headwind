@@ -34,7 +34,7 @@ from tic_doctrine import contract, geo, registers  # noqa: E402
 LANE_FIELDS = {
     "fx": ["fx"],
     "gem": ["fx_official", "fx_official_missing", "fx_official_updated"],
-    "energy": ["energy"],
+    "energy": ["energy", "energy_errors"],
     "fao": ["fao", "fao_release_dates"],
     "pinksheet": ["pinksheet", "pinksheet_updated"],
     "wfp": ["local_food", "local_food_missing", "market_fx"],
@@ -53,7 +53,7 @@ LANE_FIELDS = {
     "cjeu": ["cjeu_judgments", "cjeu_read"],
 }
 EMPTY = {"fx": [], "fx_official": [], "fx_official_missing": [], "fx_official_updated": None, "market_fx": [],
-         "energy": [], "fao": [], "fao_release_dates": [], "pinksheet": [], "pinksheet_updated": None,
+         "energy": [], "energy_errors": [], "fao": [], "fao_release_dates": [], "pinksheet": [], "pinksheet_updated": None,
          "local_food": [], "local_food_missing": [],
          "baseline": {}, "fomc_dates": [], "ecb_dates": [], "sanctions": [], "sanctions_lists": [], "vessel_crosslist": {}, "vessel_table": [], "vessel_lead": {}, "screening": [],
          "screening_lists": [], "controls": [], "scheduled_dates": [], "inspection": [], "inspection_issues": [],
@@ -112,13 +112,21 @@ def _lane_energy(raw_dir, prev, getter):
         except Exception as exc:
             raise OSError(f"{type(exc).__name__}: {exc}".replace(key, "[key]")) from None
 
+    # One request per EIA dataset; a route that fails is named in `energy_errors` and the others go on, so a
+    # Henry Hub outage does not drop Brent and WTI. The lane fails only when no route is read.
     start = (date.today() - timedelta(days=800)).isoformat()
-    series, recs = {}, []
+    series, recs, errors = {}, [], []
     for route, ids in markets.eia_routes().items():
-        body, rec = fetch.fetch("eia-spot", markets.eia_url(route, ids, start), raw_dir, "json", getter=keyed)
-        series.update(markets.parse_eia_json(body, ids))
-        recs.append(rec)
-    return {"energy": markets.measure_energy(series)}, recs
+        try:
+            body, rec = fetch.fetch("eia-spot", markets.eia_url(route, ids, start), raw_dir, "json", getter=keyed)
+            series.update(markets.parse_eia_json(body, ids))
+            recs.append(rec)
+        except Exception as exc:  # noqa: BLE001 - one route's failure is reported on the lane
+            errors.append({"route": route, "series": list(ids),
+                           "error": f"{type(exc).__name__}: {exc}".replace(key, "[key]")[:200]})
+    if not recs:
+        raise OSError("no EIA route could be read: " + "; ".join(f"{e['route']}: {e['error']}" for e in errors))
+    return {"energy": markets.measure_energy(series), "energy_errors": errors}, recs
 
 
 def census_key_file() -> Path:
