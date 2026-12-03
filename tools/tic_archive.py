@@ -13,6 +13,11 @@ Each `put` takes a snapshot of one folder and uploads:
     <stamp>-<sha12>.files.json        the WHOLE snapshot: every file's path, bytes, sha256 and the asset holding it
 <stamp> is the UTC time (YYYYMMDDTHHMMSSZ) and sha12 the content hash, so names are unique and nothing is ever
 replaced (no --clobber). A snapshot identical to the previous one is skipped. `restore` rebuilds any snapshot.
+A .gz file is matched on its uncompressed bytes (content_sha256), so a reply gzipped again with a new header time
+reuses the member already stored; its index entry then gives the stored member's sha256 and bytes (what `restore`
+writes) and the found file's own sha256 as source_sha256, so a restored .gz can differ from the program's own
+record of that file: compare source_sha256, or the uncompressed bytes. The snapshot's bytes total is what restore
+writes. A .gz file that does not decompress is matched and stored on its own bytes.
 
 Logs of public repos are public: this script prints counts, bytes and asset names only, never file contents or paths.
 
@@ -39,6 +44,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -73,6 +79,36 @@ def sha256_file(p: Path) -> str:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+# What a damaged .gz raises: OSError (BadGzipFile, a CRC or size check), EOFError (cut off) and zlib.error (bad
+# deflate data, which is not an OSError).
+GZIP_ERRORS = (OSError, EOFError, zlib.error)
+
+
+def gunzip_sha256(f: dict) -> str | None:
+    """sha256 of a .gz file's uncompressed bytes, or None when it is not a .gz file or does not decompress
+    (not gzip, damaged deflate data or cut off): such a file is matched and stored on its own bytes.
+
+    Programs write .gz copies whose header carries the write time, so the same reply gzipped on two runs has two
+    different sha256s. Keying on the uncompressed bytes lets an unchanged reply reuse the member already stored.
+    """
+    if not f["path"].endswith(".gz"):
+        return None
+    h = hashlib.sha256()
+    try:
+        fh = gzip.GzipFile(fileobj=io.BytesIO(f["_data"])) if "_data" in f else gzip.open(f["_src"], "rb")
+        with fh:
+            for b in iter(lambda: fh.read(1 << 20), b""):
+                h.update(b)
+    except GZIP_ERRORS:
+        return None
+    return h.hexdigest()
+
+
+def content_key(f: dict) -> str:
+    """The key a file is matched on: its uncompressed sha256 for a .gz file, else the sha256 of its bytes."""
+    return f.get("content_sha256") or f["sha256"]
 
 
 # --- stores ----------------------------------------------------------------------------------------------------
@@ -224,8 +260,8 @@ class Redactor:
         if p.name.endswith(".gz"):
             try:
                 inner = gzip.decompress(raw)
-            except OSError:
-                inner = None
+            except GZIP_ERRORS:
+                inner = None        # damaged: redacted below as plain bytes
             if inner is not None:
                 red = self.apply(inner)
                 return (raw, False) if red == inner else (gzip.compress(red, 6, mtime=0), True)
@@ -286,10 +322,41 @@ def _scan_one(src: Path, name: str, include, exclude, redactor) -> list[dict]:
     return files
 
 
+def add_content_keys(files: list[dict], prev: dict | None) -> None:
+    """Set content_sha256 on every .gz file that decompresses. A file whose exact bytes the previous snapshot
+    already holds takes the uncompressed hash recorded there, so unchanged files are not decompressed again."""
+    known = {}
+    for p in (prev or {}).get("files", []):
+        if p.get("content_sha256"):
+            known[p["sha256"]] = p["content_sha256"]
+            if p.get("source_sha256"):
+                known[p["source_sha256"]] = p["content_sha256"]
+    for f in files:
+        c = known.get(f["sha256"]) if f["path"].endswith(".gz") else None
+        c = c or gunzip_sha256(f)
+        if c:
+            f["content_sha256"] = c
+
+
+def index_entry(f: dict) -> dict:
+    """A file's line in the snapshot index. bytes and sha256 are the stored member's (what restore writes); when
+    an earlier gzip of the same content was reused, source_sha256 is the sha256 of the file as found this run."""
+    loc = f["_loc"]
+    e = {"path": f["path"], "bytes": loc["bytes"], "sha256": loc["sha256"], "release": loc["release"],
+         "asset": loc["asset"], "member": loc["member"]}
+    if f.get("content_sha256"):
+        e["content_sha256"] = f["content_sha256"]
+    if f["sha256"] != loc["sha256"]:
+        e["source_sha256"] = f["sha256"]
+    if f.get("redacted"):
+        e["redacted"] = True
+    return e
+
+
 def snapshot_hash(files: list[dict]) -> str:
     h = hashlib.sha256()
     for f in files:
-        h.update(f"{f['path']}\0{f['sha256']}\n".encode("utf-8"))
+        h.update(f"{f['path']}\0{content_key(f)}\n".encode("utf-8"))
     return h.hexdigest()
 
 
@@ -369,10 +436,11 @@ class Archive:
         files = scan(src, list(include), list(exclude), redactor)
         if not files:
             raise ArchiveError("the source folder(s) hold no files to archive (after include/exclude)")
-        snap = snapshot_hash(files)
         with tempfile.TemporaryDirectory(prefix="tic-archive-") as td:
             work = Path(td)
             prev = self.latest(work)
+            add_content_keys(files, prev)
+            snap = snapshot_hash(files)
             if prev and prev.get("snapshot_sha256") == snap:
                 log(f"{self.prefix}*: unchanged since {prev['stamp']} ({len(files)} files); nothing uploaded")
                 return {"status": "unchanged", "files": len(files)}
@@ -381,18 +449,27 @@ class Archive:
                 if age.total_seconds() < min_interval_hours * 3600:
                     log(f"{self.prefix}*: last snapshot {prev['stamp']} is under {min_interval_hours:g} h old; skipped")
                     return {"status": "too-soon", "files": len(files)}
-            where = {}
-            for f in (prev or {}).get("files", []):
-                where.setdefault(f["sha256"], (f["release"], f["asset"], f["member"]))
-            new, seen_new = [], {}
+            # Where each content already sits. by_bytes: exact bytes of a stored member. by_gz: the uncompressed
+            # bytes of a stored .gz member (kept apart, so a .gz file never reuses a plain member or the reverse).
+            by_bytes, by_gz = {}, {}
+            for p in (prev or {}).get("files", []):
+                loc = {k: p[k] for k in ("release", "asset", "member", "sha256", "bytes")}
+                by_bytes.setdefault(p["sha256"], loc)
+                if p.get("content_sha256"):
+                    by_gz.setdefault(p["content_sha256"], loc)
+            new = []
             for f in files:
-                if f["sha256"] in where:
-                    continue
-                if f["sha256"] in seen_new:      # same bytes twice in this snapshot: store once
-                    continue
-                seen_new[f["sha256"]] = f
-                f["member"] = f"{f['sha256'][:2]}/{f['sha256']}"
-                new.append(f)
+                c = f.get("content_sha256")
+                loc = (by_gz.get(c) if c else None) or by_bytes.get(f["sha256"])
+                if loc is None:                  # content not stored yet (a repeat in this snapshot is stored once)
+                    f["member"] = f"{f['sha256'][:2]}/{f['sha256']}"
+                    loc = {"release": None, "asset": None, "member": f["member"], "sha256": f["sha256"],
+                           "bytes": f["bytes"]}
+                    by_bytes[f["sha256"]] = loc
+                    if c:
+                        by_gz[c] = loc
+                    new.append(f)
+                f["_loc"] = loc
             groups = chunks(new, max_tar_input) if new else []
             tag, assets = (None, {}) if dry_run else self.target_tag(now.strftime("%Y-%m"), len(groups) + 1)
             tag = tag or f"{self.prefix}{now.strftime('%Y-%m')}"
@@ -400,7 +477,7 @@ class Archive:
             for i, g in enumerate(groups):
                 if dry_run:      # no tar is built (it may be GBs): the part is named by its number only
                     for f in g:
-                        where[f["sha256"]] = (tag, f"{stamp}-part{i}.tar.gz", f["member"])
+                        f["_loc"].update(release=tag, asset=f"{stamp}-part{i}.tar.gz")
                     continue
                 tmp = work / f"part{i}.tar.gz"
                 write_tar(g, tmp)
@@ -411,15 +488,13 @@ class Archive:
                 tmp.rename(final)
                 uploads.append(final)
                 for f in g:
-                    where[f["sha256"]] = (tag, name, f["member"])
+                    f["_loc"].update(release=tag, asset=name)
             doc = {"schema": SCHEMA, "program": self.program, "lane": self.lane, "stamp": stamp,
-                   "snapshot_sha256": snap, "file_count": len(files), "bytes": sum(f["bytes"] for f in files),
+                   "snapshot_sha256": snap, "file_count": len(files),
+                   "bytes": sum(f["_loc"]["bytes"] for f in files),      # the stored members: what restore writes
                    "new_files": len(new), "new_bytes": sum(f["bytes"] for f in new),
                    "previous": prev["stamp"] if prev else None,
-                   "files": [{"path": f["path"], "bytes": f["bytes"], "sha256": f["sha256"],
-                              "release": where[f["sha256"]][0], "asset": where[f["sha256"]][1],
-                              "member": where[f["sha256"]][2], **({"redacted": True} if f.get("redacted") else {})}
-                             for f in files]}
+                   "files": [index_entry(f) for f in files]}
             index = work / f"{stamp}-{snap[:12]}.files.json"
             index.write_text(json.dumps(doc, indent=0, sort_keys=True) + "\n", encoding="utf-8")
             sizes = {p.name: p.stat().st_size for p in uploads + [index]}
