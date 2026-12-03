@@ -312,8 +312,10 @@ class TestEveryRunFileIsArchived(unittest.TestCase):
         for p in ("site/data/vessels.json", "site/data/events.json", "site/data/feed.geojson",
                   "site/data/ended.geojson", "site/data/list-changes.json", "data/snapshot.json",
                   "data/state/sanctions_index.json", "data/state/screening_index.json", "data/raw/index.jsonl",
-                  "history/state.json", "history/deltas/2026-11.jsonl.gz", "history/log/2026/11/20.jsonl.gz"):
+                  "history/state.json", "history/log/2026/11/20.jsonl.gz"):
             self.assertIn(p, got)
+        # The deltas file is named for the month of the run.
+        self.assertTrue([p for p in got if p.startswith("history/deltas/")])
 
     def test_removed_or_replaced_files_stay_restorable(self):
         root = self.run_root
