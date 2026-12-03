@@ -263,6 +263,28 @@ class TestParsers(unittest.TestCase):
             unreachable = headwind_cli.restore(Path(tempfile.mkdtemp()), "https://example.test/", getter=down)
             self.assertTrue(all(v.startswith("failed") for v in unreachable.values()), unreachable)
 
+    def test_one_eia_route_failing_keeps_the_others_and_says_so(self):
+        def gas_down(url, timeout=60):
+            if "natural-gas/pri/fut" in url:
+                raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+            return fake_getter(url, timeout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result, recs = headwind_cli._lane_energy(Path(tmp) / "raw", {}, gas_down)
+            self.assertEqual({e["id"] for e in result["energy"]}, {"brent", "wti"})
+            self.assertEqual([(e["route"], e["series"]) for e in result["energy_errors"]],
+                             [("natural-gas/pri/fut", ["RNGWHHD"])])
+            self.assertIn("503", result["energy_errors"][0]["error"])
+            self.assertNotIn("test-key-not-real", json.dumps(result))
+            self.assertEqual(health.sizes("energy", result), {"energy": 3})       # not taken for layout drift
+            self.assertEqual(health.drift("energy", health.sizes("energy", result), {"energy": [3, 3, 3]})[0], [])
+
+            snap = headwind_cli.collect(Path(tmp), getter=gas_down, only=["energy"])
+            self.assertEqual(snap["lanes"]["energy"]["status"], "ok")
+            eia = snap["health"]["eia-spot"]
+            self.assertIn("1 not read", eia["detail"])
+            self.assertTrue(any("not read: natural-gas/pri/fut (RNGWHHD)" in w for w in eia["warnings"]))
+
     def test_no_eia_key_fails_the_lane_plainly(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.dict(os.environ, {"EIA_API_KEY": "", "HEADWIND_EIA_KEY_FILE": str(Path(tmp) / "none.txt")}):
