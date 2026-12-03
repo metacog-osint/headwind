@@ -135,8 +135,15 @@ def _tally(index: dict, ids) -> tuple[dict, dict, dict]:
     return dict(sorted(by_type.items())), dict(by_program.most_common()), dict(by_country.most_common())
 
 
+def ended_count(lst: dict, checked_at: str) -> int:
+    """Entries whose end date is before the day the list was read: still in the file, no longer in force."""
+    ends = lst.get("end_dates") or {}
+    return sum(1 for i in lst.get("index") or {} if ends.get(i) and ends[i] < checked_at[:10])
+
+
 def status(abbr: str, lst: dict, checked_at: str, baseline_set_at: str) -> dict:
-    return {"id": abbr, "name": lst["name"], "publisher": lst["publisher"], "url": lst["url"],
+    return {"ended": ended_count(lst, checked_at),
+            "id": abbr, "name": lst["name"], "publisher": lst["publisher"], "url": lst["url"],
             "total": len(lst["index"]), "checked_at": checked_at, "baseline_set_at": baseline_set_at,
             "source_last_updated": lst.get("source_last_updated")}
 

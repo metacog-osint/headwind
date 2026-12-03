@@ -348,6 +348,10 @@ def _read_list(list_id, raw_dir, getter):
     raise ValueError(f"unknown list {list_id}")
 
 
+# The national lists whose files date each listing (UN dates are read for the batch measure only).
+LISTING_DATE_LISTS = ("eu-fsf", "uk-sanctions", "canada-sema", "japan-mof")
+
+
 def _lane_sanctions(raw_dir, prev, getter):
     """Compare each list with the index kept from the last run. A list's first reading only sets its baseline.
 
@@ -414,6 +418,10 @@ def _lane_sanctions(raw_dir, prev, getter):
             # later run still has its dates.
             new_state[list_id]["vessel_dates"] = {i: d for i, d in sorted(dates_for_ships.items())
                                                   if d and i in index and index[i][0] == "vessel"}
+        if dates and list_id in LISTING_DATE_LISTS:
+            # The publisher's listing date of every other entry, beside the index (the export's listingDate).
+            new_state[list_id]["listing_dates"] = {i: d for i, d in sorted(dates.items())
+                                                   if d and i in index and index[i][0] != "vessel"}
         lists.append(sanctions.status(list_id, index, now, baseline_set, source_generated, last_change))
     if not recs:
         raise RuntimeError("no sanctions list could be read: " + "; ".join(errors))
