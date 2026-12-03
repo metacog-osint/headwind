@@ -17,8 +17,8 @@ names is in the file. A stream that fails is not written.
 What each entity carries is what the run state carries, and nothing more: the name as the publisher prints it, the
 countries of the entry's addresses and nationality (FtM `country`, the generic association; a country the model
 cannot place is left out and counted), and for vessels the IMO number, MMSI, flag and vessel type. Birth dates,
-identity documents, street addresses and reasons are not in the state and so not here. Ship listing dates are the
-publisher's own (`Sanction:listingDate`); `Interval:retrievedAt` is when Headwind last read the list, and the about file gives the date the publisher puts on its own file where it gives one (`source_generated`). A screening
+identity documents, street addresses and reasons are not in the state and so not here. Listing dates, for ships and for
+the EU, UK, Canadian and Japanese lists' other entries, are the publisher's own (`Sanction:listingDate`); `Interval:retrievedAt` is when Headwind last read the list, and the about file gives the date the publisher puts on its own file where it gives one (`source_generated`). A screening
 list's start and end dates, where the CSL gives them, are the Sanction's `startDate` and `endDate`; a listing whose
 end date is before the list's reading has ended, and its party carries no topic (FtM's `topics` mark what an
 entity is now; OpenSanctions sets them only while a sanction is in force), so it does not read as current.
@@ -441,7 +441,7 @@ def entities(sanctions_state: dict, screening_state: dict, model: dict) -> tuple
         st = sanctions_state.get(list_id) or {}
         index = st.get("index") or {}
         meta = sanctions.LISTS[list_id]
-        dates = st.get("vessel_dates") or {}
+        dates = {**(st.get("listing_dates") or {}), **(st.get("vessel_dates") or {})}
         base = {"authority": meta["publisher"], "country": spec["country"], "sourceUrl": meta["url"],
                 "publisher": meta["name"], "retrievedAt": _ftm_time(st.get("checked_at"))}
         written, left = Counter(), Counter()
@@ -463,7 +463,7 @@ def entities(sanctions_state: dict, screening_state: dict, model: dict) -> tuple
                 if det.get("imo") and not vessel["imo_ftm"]:
                     bad_imo[list_id] += 1
             party, sanction = _pair(list_id, entry_id, kind, det["name"], countries.codes_for(cs, list_id), vessel,
-                                    e[1], {**base, "listingDate": dates.get(entry_id) if kind == "vessel" else None},
+                                    e[1], {**base, "listingDate": dates.get(entry_id)},
                                     "sanction", spec.get("authority_ids", True))
             out += [party, sanction]
             written[party["schema"]] += 1
