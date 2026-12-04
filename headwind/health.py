@@ -124,7 +124,9 @@ def sizes(lane: str, result: dict) -> dict[str, int]:
     if lane == "gem":
         return {"gem": len(result.get("fx_official") or [])}
     if lane == "energy":
-        return {"energy": len(result.get("energy") or [])}
+        # A series whose EIA route failed is counted as there: that failure is named on the lane, not layout drift.
+        return {"energy": len(result.get("energy") or [])
+                + sum(len(e.get("series") or []) for e in result.get("energy_errors") or [])}
     if lane == "fao":
         return {"fao": len(result.get("fao") or []), "fao_release_dates": len(result.get("fao_release_dates") or [])}
     if lane == "pinksheet":
@@ -247,6 +249,11 @@ def build(snap: dict, prev_health: dict | None, today: date) -> dict:
         f"{snap.get('fx_official_updated') or 'on a date not given'}")
     en = snap.get("energy") or []
     add("eia-spot", "energy", _newest(e.get("date") for e in en), f"{len(en)} series")
+    en_err = snap.get("energy_errors") or []
+    if en_err and lane_ok("energy"):
+        out["eia-spot"]["detail"] += f", {sum(len(e.get('series') or []) for e in en_err)} not read"
+        out["eia-spot"]["warnings"] = list(out["eia-spot"].get("warnings") or []) + [
+            f"not read: {e['route']} ({', '.join(e.get('series') or [])}): {e['error']}" for e in en_err]
     fao = snap.get("fao") or []
     periods = [m["period"] for m in fao if m.get("period")]
     add("fao-ffpi", "fao", min(_month_end(max(periods)), today) if periods else None,
@@ -347,6 +354,10 @@ def build(snap: dict, prev_health: dict | None, today: date) -> dict:
                    f"{cr.get('selected') or 0} selected for the feed",
             error=err("cjeu"), warnings=(notes.get("eurlex-cellar") or []) + late or None)
     watch = minerals.watch_notes(snap.get("minerals") or {})
+    stored = ((snap.get("minerals") or {}).get("read_from") or {})
+    if stored.get("copy") == "stored":
+        watch = [f"ScienceBase did not answer ({stored.get('reason')}); the figures are read from Headwind's stored "
+                 f"copy of the same USGS release, checked against the checksums USGS lists"] + watch
     if watch:
         out["usgs-mcs"]["warnings"] = list(out["usgs-mcs"].get("warnings") or []) + watch
 

@@ -7,7 +7,7 @@ Consolidated List (DFAT, xlsx), and Japan's asset-freeze list (Ministry of Finan
 list to an index of entry id -> [type, groups, details], compares it with the index kept from the run before, and
 reports the difference by type and by sanctions program, naming what changed.
 
-Names (`headwind-1.9`, Tom, 15-16 Nov 2026: publish what the licences allow): people and organizations on every
+Names (`headwind-1.9`, 15-16 Nov 2026: publish what the licences allow): people and organizations on every
 list but the UN's carry their name as the publisher prints it and the countries of their addresses and
 nationality (`names.py`); vessels carry name, IMO number, MMSI, flag and type, as since 13 Nov 2026. Owners, birth
 dates, identity documents, street addresses and reasons are never carried. The UN list stays [type, list type]:
@@ -32,6 +32,8 @@ from . import batches, pinksheet, screening
 from . import names as nm
 
 OFAC_SDN_CSV = "https://www.treasury.gov/ofac/downloads/sdn.csv"
+# The SDN list in OFAC's advanced XML (about 6 MB zipped, 129 MB unzipped): read only for each entry's date.
+OFAC_ADVANCED_ZIP = "https://www.treasury.gov/ofac/downloads/sanctions/1.0/sdn_advanced.zip"
 OFAC_ADD_CSV = "https://www.treasury.gov/ofac/downloads/add.csv"     # addresses: only the country is kept
 UN_XML = "https://scsanctions.un.org/resources/xml/en/consolidated.xml"
 OFAC_RECENT = "https://ofac.treasury.gov/recent-actions"
@@ -45,7 +47,9 @@ EU_PAGE = ("https://data.europa.eu/data/datasets/"
 UK_XML = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml"
 UK_PAGE = "https://www.gov.uk/government/publications/the-uk-sanctions-list"
 # France's Registre national des gels (Direction générale du Trésor): the JSON its public API gives, about 15 MB.
-# A HEAD request answers 405; GET works. Licence Ouverte 2.0 (the data.gouv.fr record, read 15 Nov 2026).
+# A HEAD request answers 405; GET works. The register's site states no licence (read 27 Nov 2026);
+# the data.gouv.fr record that says Licence Ouverte 2.0 belongs to a third party. Reused as public information under
+# the Code des relations entre le public et l'administration, articles L321-1 and L322-1.
 FR_JSON = "https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-json"
 FR_PAGE = "https://gels-avoirs.dgtresor.gouv.fr/"
 # Canada's Consolidated Canadian Autonomous Sanctions List (Global Affairs Canada), XML, about 2.9 MB. Canada.ca's
@@ -90,9 +94,9 @@ LISTS = {
 
 # EU programme codes, as the Financial Sanctions Files give them, that name a country. Read against the
 # live file on 14 Nov 2026 (34 codes). "UKR" is the EU's regime on undermining Ukraine's territorial
-# integrity; it is placed on Russia only (Tom, 14 Nov 2026): of its 2,962 entries, 1,609 give a Russian address
+# integrity; it is placed on Russia only (14 Nov 2026): of its 2,962 entries, 1,609 give a Russian address
 # or citizenship and 86 a Ukrainian one, so placing it on Ukraine too would mark Ukraine on nearly every EU
-# change. "SDNZ" is placed on Sudan (Tom, 14 Nov 2026): its 25 entries carry Sudanese addresses (8) and UAE
+# change. "SDNZ" is placed on Sudan (14 Nov 2026): its 25 entries carry Sudanese addresses (8) and UAE
 # ones (3) and cite EU acts on Sudan such as 2024/384; "SDN" (9 entries) is the older Sudan regime. Left
 # unplaced on purpose: TAQA and EUAQ (ISIL and Al-Qaida), TERR (terrorism), HAM (Hamas and Palestinian
 # Islamic Jihad), HR (global human rights), CHEM (chemical weapons), CYB (cyber attacks) and UNLI (UN
@@ -122,8 +126,8 @@ UK_UNPLACED = {"Isil (Da'esh) and Al-Qaeda (United Nations Sanctions)", "Global 
 
 # Canada's regimes, by the English half of the list's Country field (canada_regime()), read against the live list
 # on 16 Nov 2026 (19 regimes). "Ukraine" is Canada's Special Economic Measures (Ukraine) Regulations; it is placed on
-# Russia only, as Tom placed the EU's UKR on 14 Nov 2026 (kept
-# on his yes to item 3, 16 Nov 2026). Left unplaced on purpose:
+# Russia only, as the EU's UKR is placed (14 Nov 2026; kept
+# 16 Nov 2026). Left unplaced on purpose:
 # JVCFOR (corrupt foreign officials), Hamas Terrorist Attacks, Extremist Settler Violence (conduct regimes).
 CA_REGIME_COUNTRY = {
     "Russia": "RU", "Ukraine": "RU", "Iran": "IR", "Belarus": "BY", "Syria": "SY", "Myanmar (Burma)": "MM",
@@ -135,7 +139,7 @@ CA_UNPLACED = {"Justice for Victims of Corrupt Foreign Officials Regulations (JV
 
 # Australia's regimes, by the list's Committees field, read against the live list on 19 Nov 2026 (29 regimes: 14
 # autonomous, 15 under Security Council resolutions). "Autonomous (Ukraine)" (Russia and Ukraine instruments) is
-# placed on Russia only, as Tom placed the EU's UKR and Canada's Ukraine regulations; "Autonomous (Vessels)" holds
+# placed on Russia only, as are the EU's UKR and Canada's Ukraine regulations; "Autonomous (Vessels)" holds
 # the ships designated under the Sanctioned Vessels – Russia designations. Left unplaced on purpose: FFRY (the former
 # Federal Republic of Yugoslavia, as OFAC's BALKANS), the three thematic regimes (human rights, cyber, corruption)
 # and 1373 (Australia's own terrorism listings). The UN regimes restate the Security Council's lists: counted only,
@@ -151,7 +155,7 @@ AU_UNPLACED = {"Autonomous (FFRY)", "Autonomous (Thematic - Human Rights)", "Aut
 # Japan's programs, by the list's 区分 (category) number, read against the list page and the file of 20 Nov 2026
 # (40 categories in use; a program's people and organizations are often two numbers). Labels are Headwind's English for
 # the page's headings. True marks a program under a Security Council resolution that restates a UN list: counted
-# only, never named, placing no country (Tom, 19 Nov 2026, as for Australia). Category 3 is Japan's resolution-1373
+# only, never named, placing no country (19 Nov 2026, as for Australia). Category 3 is Japan's resolution-1373
 # listing of people and organizations already on the UN's Al-Qaida list (each entry is marked 重複, duplicate, of a
 # category-2 entry), so it restates the UN list too. Not restatements, because the UN keeps no list under them:
 # 4 (Japan's own resolution-1373 listings) and 13 (Japan's 2006 listings under resolution 1695 on North Korea).
@@ -175,8 +179,8 @@ JP_PROGRAMS = {
 }
 JP_VESSELS = "Designated vessels (services ban)"
 JP_UN = {label for label, un in JP_PROGRAMS.values() if un}
-# Japan's own programs that name a country. "Ukraine (Crimea and eastern Ukraine)" is placed on Russia only, as Tom
-# placed the EU's UKR and Canada's Ukraine regulations; "Russia (third countries)" (shipping companies and banks
+# Japan's own programs that name a country. "Ukraine (Crimea and eastern Ukraine)" is placed on Russia only, as are
+# the EU's UKR and Canada's Ukraine regulations; "Russia (third countries)" (shipping companies and banks
 # outside Russia and Belarus) and the vessel ban (MOF's ship file sits under the Russia measures on the page, and all
 # 35 ships of 2 Oct 2026 are on OFAC's and Canada's Russia lists) are Russia's. Left unplaced on purpose: FRY (as
 # Australia's FFRY), 1373 (terrorism) and the settlers program (conduct, as Canada's Extremist Settler Violence).
@@ -209,7 +213,7 @@ PROGRAM_COUNTRY = {
     "UHRPA": "CN",
     "PAARSSR": "SY",         # EO 13894 as amended: accountability for Assad and regional stabilization
     # OFAC's Ukraine/Russia program. EO 13661 and 13662 name Russian officials and sectors; EO 13660
-    # (undermining Ukraine) and EO 13685 (Crimea) are about both countries (Tom, 13 Nov 2026).
+    # (undermining Ukraine) and EO 13685 (Crimea) are about both countries (13 Nov 2026).
     "UKRAINE-EO13660": ("RU", "UA"), "UKRAINE-EO13685": ("RU", "UA"),
     # UN list types
     "Iran": "IR", "Iraq": "IQ", "DRC": "CD", "Libya": "LY", "Somalia": "SO", "Sudan": "SD", "Haiti": "HT",
@@ -220,7 +224,7 @@ PROGRAM_COUNTRY = {
 def countries_for(groups, list_id: str | None = None) -> list[str]:
     if list_id == "france-gels":
         # France's national freezes are conduct measures (the Code monétaire et financier's articles L. 562-2 and
-        # following), and its EU and UN entries restate measures Headwind reads on those lists (Tom, 15 Nov 2026:
+        # following), and its EU and UN entries restate measures Headwind reads on those lists (15 Nov 2026:
         # no countries from restatements). So a change on the French register places no country.
         return []
     out = set()
@@ -282,13 +286,28 @@ def parse_eu_xml(body: bytes, dates: dict | None = None) -> tuple[str | None, di
     return root.get("generationDate"), index
 
 
+def _alias_order(a) -> tuple:
+    lid = (a.get("logicalId") or "").strip()
+    return (0, int(lid)) if lid.isdigit() else (1, 0)
+
+
 def _eu_details(e) -> dict:
-    """The name the EU marks strong (else the first given) and the country codes of the entry's citizenships and
-    addresses. Birth dates, functions, identity documents and remarks are not carried."""
+    """One name for the entry, the digest of all its names, and the country codes of its citizenships and
+    addresses. Birth dates, functions, identity documents and remarks are not carried.
+
+    The name is the alias the EU marks strong with the lowest alias id (else the lowest of all its aliases). Most
+    entries carry several strong aliases, and the file prints them in an order that moves between generations: on
+    20 Nov 2026 taking the first strong alias made 1,167 entries look renamed, and on 26 Nov 3,493, each new name an
+    alias the entry already had. The alias ids stay with their names across files, so this choice does not move.
+    `aliases` is a digest of the entry's distinct names, whatever their order: a name added, removed or edited
+    changes it, a reorder does not (`edits`)."""
     aliases = [a for a in e.findall("e:nameAlias", EU_NS) if nm.clean(a.get("wholeName"))]
-    pick = next((a for a in aliases if a.get("strong") == "true"), aliases[0] if aliases else None)
+    strong = [a for a in aliases if a.get("strong") == "true"]
+    pick = min(strong or aliases, key=_alias_order) if aliases else None
     cs = [x.get("countryIso2Code") for tag in ("e:citizenship", "e:address") for x in e.findall(tag, EU_NS)]
-    return nm.details(pick.get("wholeName") if pick is not None else None, [c for c in cs if c and c != "00"])
+    out = nm.details(pick.get("wholeName") if pick is not None else None, [c for c in cs if c and c != "00"])
+    out["aliases"] = nm.name_set_digest(a.get("wholeName") for a in aliases)
+    return out
 
 
 def _iso_day(text: str | None) -> str | None:
@@ -406,6 +425,34 @@ def parse_sdn_csv(text: str, addresses: dict | None = None) -> dict[str, list]:
         entry.append(_vessel(row) if kind == "vessel" else nm.details(_blank(row[1]), (addresses or {}).get(uid)))
         index[uid] = entry
     return index
+
+
+def parse_sdn_advanced_dates(body: bytes) -> dict[str, str]:
+    """{entry id: "YYYY-MM-DD"} from sdn_advanced.zip: the "Created" date (EntryEvent type 1) of each
+    SanctionsEntry, whose ProfileID is the entry id in sdn.csv. An entry has one event per legal basis; the earliest
+    date counts. Raises when the file holds none, so a changed layout is not read as a list without dates."""
+    dates: dict[str, str] = {}
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        member = next(n for n in z.namelist() if n.lower().endswith(".xml"))
+        with z.open(member) as fh:
+            for _, el in ET.iterparse(fh):
+                tag = el.tag.rsplit("}", 1)[-1]
+                if tag == "SanctionsEntry":
+                    for event in el.findall("{*}EntryEvent"):
+                        if event.get("EntryEventTypeID") != "1":
+                            continue
+                        try:
+                            day = datetime(*(int(event.findtext("{*}Date/{*}" + k) or "")
+                                             for k in ("Year", "Month", "Day"))).strftime("%Y-%m-%d")
+                        except ValueError:
+                            continue
+                        uid = el.get("ProfileID") or ""
+                        dates[uid] = min(day, dates.get(uid, day))
+                if tag in ("SanctionsEntry", "DistinctParty", "IDRegDocument", "Location", "ProfileRelationship"):
+                    el.clear()      # the file is large; keep only the dates
+    if not dates:
+        raise ValueError("no entry dates in the advanced XML")
+    return dates
 
 
 def _blank(s: str) -> str | None:
@@ -678,7 +725,7 @@ def _au_generated(zf) -> str | None:
 def parse_au_xlsx(body: bytes) -> tuple[str | None, dict[str, list]]:
     """Australia's Consolidated List: one row per name, keyed on Reference ('2' for the primary name, '2a', '2b' for
     its aliases and original scripts). An entry is its primary-name row: [type, [regime]] with the regime as the
-    Committees field prints it. Entries under a Security Council regime restate the UN's lists (Tom, 19 Nov 2026:
+    Committees field prints it. Entries under a Security Council regime restate the UN's lists (19 Nov 2026:
     counted only, never named), so they carry no third member. Australia's own entries carry, for a person or
     organization, the name as printed and its countries (au_countries); for a ship, its name and IMO number (the list
     gives no flag, type or MMSI). Birth dates, places of birth, street addresses, 'Additional Information' and the
@@ -899,13 +946,25 @@ def edits(prev_index: dict, index: dict, pairs=(), compare_vessels: bool = True,
     organization that changed (`named_changed`, with the programs it gained and lost and, when renamed, its name
     before), and each vessel, before and after for each field that moved. `pairs` are (old id, new id) for one entry
     under a new id, compared as one. An index written before vessel details or names were kept, or kept in an older
-    form (`compare_vessels`, `compare_names` False), gives no such comparison."""
+    form (`compare_vessels`, `compare_names` False), gives no such comparison.
+
+    An entry that keeps the digest of all its names (the EU's, `aliases`) is compared on that digest: a name added,
+    removed or edited is a change (`aliases_changed`, with `name_before` when the name shown moved too), and the
+    same names in another order are none. Where only one reading keeps the digest (the first reading after it was
+    added), the entry is not compared by name."""
     changed, gained, lost, retyped, vessels, named_changed = [], Counter(), Counter(), Counter(), [], []
     for old_id, new_id in [(i, i) for i in sorted(set(index) & set(prev_index))] + list(pairs):
         old, new = prev_index[old_id], index[new_id]
         before, after = nm.entry(prev_index, old_id), nm.entry(index, new_id)
-        renamed = bool(compare_names and before and after and before["name"] != after["name"])
-        if old[0] != new[0] or sorted(old[1]) != sorted(new[1]) or renamed:
+        renamed = realiased = False
+        if compare_names and before and after:
+            d_old, d_new = old[2].get("aliases"), new[2].get("aliases")
+            if d_old and d_new:
+                realiased = d_old != d_new
+                renamed = realiased and before["name"] != after["name"]
+            elif not d_old and not d_new:
+                renamed = before["name"] != after["name"]
+        if old[0] != new[0] or sorted(old[1]) != sorted(new[1]) or renamed or realiased:
             changed.append(new_id)
             gained.update(set(new[1]) - set(old[1]))
             lost.update(set(old[1]) - set(new[1]))
@@ -915,6 +974,8 @@ def edits(prev_index: dict, index: dict, pairs=(), compare_vessels: bool = True,
                 rec = {**after, "gained": sorted(set(new[1]) - set(old[1])), "lost": sorted(set(old[1]) - set(new[1]))}
                 if renamed:
                     rec["name_before"] = before["name"]
+                if realiased:
+                    rec["aliases_changed"] = True
                 if old[0] != new[0]:
                     rec["type_before"] = old[0]
                 named_changed.append(rec)
@@ -937,8 +998,8 @@ SPLIT_KEYS = ("added", "removed", "changed", "added_by_type", "added_by_program"
 
 
 # Lists that restate other lists Headwind reads, beside measures of their own: the test for an entry of the
-# publisher's own. France: national freezes (Tom, 15 Nov 2026); Australia and Japan: every program but the Security
-# Council's (Tom, 19 Nov 2026).
+# publisher's own. France: national freezes (15 Nov 2026); Australia and Japan: every program but the Security
+# Council's (19 Nov 2026).
 OWN_ENTRY = {"france-gels": lambda e: is_fr_national(e), "australia-dfat": lambda e: is_au_own(e),
              "japan-mof": lambda e: is_jp_own(e)}
 
@@ -1067,6 +1128,61 @@ def vessel_crosslist(indexes: dict[str, dict], stale: tuple = ()) -> tuple[dict,
         for rec in r["on"].values():
             rec["ids"].sort()
     return summary, table
+
+
+# The lists whose files give each ship's own listing date: the "Created" date of the entry in OFAC's advanced XML,
+# the UK's DateDesignated, Canada's DateOfListing and the notice date in Japan's ship file. France's and Australia's
+# files give none, so their ships cannot be placed in time here.
+DATED_VESSEL_LISTS = ("ofac-sdn", "uk-sanctions", "canada-sema", "japan-mof")
+
+
+def cross_list_lead(table: list[dict], vessel_dates: dict[str, dict], checked_at: str) -> dict:
+    """Which publisher listed a ship first, for ships (by IMO number, `vessel_crosslist`) on two or more of the lists
+    that date their entries. A list's date for a ship is the earliest date of its entries for that IMO number. These
+    are the publishers' own dates: the table measures the publishers, not Headwind, and says nothing about the ship.
+
+    `pairs` gives, for each two lists, how many ships both list, how many each listed first and how many on the same
+    day, with the median and largest number of days the later list followed. `ships` gives each ship's dates.
+    `date_range` is each list's earliest and latest ship date: a list whose ship measure began later (Japan's ship
+    list starts with one notice of 2 Oct 2026) can only follow."""
+    import statistics
+    from datetime import date
+
+    ships, pairs = [], {}
+    for r in table:
+        listed = {}
+        for l in DATED_VESSEL_LISTS:
+            on = r["on"].get(l)
+            days = [d for d in (vessel_dates.get(l, {}).get(i) for i in (on or {}).get("ids") or []) if d]
+            if days:
+                listed[l] = min(days)
+        if len(listed) < 2:
+            continue
+        first_day = min(listed.values())
+        ships.append({"imo": r["imo"], "names": {l: r["on"][l].get("name") for l in listed},
+                      "listed": listed, "first": [l for l in listed if listed[l] == first_day],
+                      "days_after_first": {l: (date.fromisoformat(d) - date.fromisoformat(first_day)).days
+                                           for l, d in listed.items()},
+                      "also_on_undated": sorted(l for l in r["on"] if l not in listed)})
+        for x, a in enumerate(DATED_VESSEL_LISTS):
+            for b in DATED_VESSEL_LISTS[x + 1:]:
+                if a in listed and b in listed:
+                    gap = (date.fromisoformat(listed[b]) - date.fromisoformat(listed[a])).days
+                    pairs.setdefault((a, b), []).append(gap)
+
+    def later(gaps):
+        return {"ships": len(gaps), "median_days": statistics.median(gaps) if gaps else None,
+                "max_days": max(gaps) if gaps else None}
+    out_pairs = []
+    for (a, b), gaps in pairs.items():
+        out_pairs.append({"lists": [a, b], "ships": len(gaps), "same_day": sum(1 for g in gaps if g == 0),
+                          "first": {a: later([g for g in gaps if g > 0]), b: later([-g for g in gaps if g < 0])}})
+    return {"checked_at": checked_at, "lists_dated": list(DATED_VESSEL_LISTS),
+            "lists_undated": [l for l in VESSEL_LISTS if l not in DATED_VESSEL_LISTS],
+            "date_range": {l: [min(v.values()), max(v.values())] for l in DATED_VESSEL_LISTS
+                           if (v := {i: d for i, d in (vessel_dates.get(l) or {}).items() if d})},
+            "ships_on_two_or_more_dated": len(ships), "pairs": out_pairs,
+            "ships": sorted(ships, key=lambda s: (min(s["listed"].values()), s["imo"]))}
 
 
 def mark_also_on(d: dict, table: list[dict]) -> dict:

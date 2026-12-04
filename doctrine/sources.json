@@ -4,7 +4,7 @@
   "sources": [
     {
       "id": "ofac-sdn",
-      "name": "US Department of the Treasury, OFAC: Specially Designated Nationals and Blocked Persons List (sdn.csv)",
+      "name": "US Department of the Treasury, OFAC: Specially Designated Nationals and Blocked Persons List (sdn.csv, entry dates from sdn_advanced.zip)",
       "url": "https://ofac.treasury.gov/recent-actions",
       "licence": "US public domain",
       "use": "ingest",
@@ -42,7 +42,7 @@
       "id": "dgtresor-gels",
       "name": "French Treasury (Direction générale du Trésor): Registre national des gels (JSON, the register's public API)",
       "url": "https://gels-avoirs.dgtresor.gouv.fr/",
-      "licence": "Licence Ouverte / Open Licence 2.0 (data.gouv.fr record 'Registre national des gels', licence lov2, read 15 Nov 2026)",
+      "licence": "No licence stated by the publisher (register site and its API pages read 27 Nov 2026). Public information reused under France's Code des relations entre le public et l'administration, articles L321-1 and L322-1: not altered, meaning not distorted, source and date of last update given. The data.gouv.fr record 'Registre national des gels' (licence lov2) is a third party's, not the Treasury's",
       "use": "ingest",
       "grade": "A1",
       "independence_group": "fr-dgtresor-gels"
@@ -244,6 +244,24 @@
       "use": "ingest",
       "grade": "A1",
       "independence_group": "usgs"
+    },
+    {
+      "id": "usgs-mcs-world",
+      "name": "US Geological Survey: Mineral Commodity Summaries 2026, commodities table (MCS2026_Commodities_Data.csv): world production and reserves by country",
+      "url": "https://doi.org/10.5066/P1WKQ63T",
+      "licence": "CC0 1.0",
+      "use": "ingest",
+      "grade": "A1",
+      "independence_group": "usgs"
+    },
+    {
+      "id": "eu-crma-annexes",
+      "name": "European Union: Critical Raw Materials Act, Regulation (EU) 2024/1252, Annex I (strategic) and Annex II (critical raw materials)",
+      "url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/eng",
+      "licence": "CC BY 4.0 (European Commission reuse policy, Decision 2011/833/EU)",
+      "use": "ingest",
+      "grade": "A1",
+      "independence_group": "eu-commission"
     },
     {
       "id": "usitc-hts",

@@ -30,7 +30,7 @@ It reports measurements and records. It states no probability and gives no inves
 | Local food prices | WFP prices by market, from the Humanitarian Data Exchange | Monthly, one to three months late | Median 3-month change across a country's price series, against its own 60 prior medians |
 | Country baseline | World Bank World Development Indicators | Annual | No anomaly test; context only, in `data/baseline.json` |
 | Calendar | Federal Reserve, ECB and FAO schedule pages | As published | Dates for Verdict's calendar, in `data/events.json` |
-| Sanctions lists | OFAC SDN list (`sdn.csv`); UN Security Council consolidated list (XML); the EU's Financial Sanctions Files (XML); the UK Sanctions List (XML); since 16 Nov 2026 France's Registre national des gels (JSON) and Canada's Consolidated Canadian Autonomous Sanctions List (XML); since 19 Nov 2026 Australia's Consolidated List (xlsx) and Japan's asset-freeze list (CSV, with its ship file) | As the publishers update them | Entries added and removed since Headwind's last reading, by type and program; a change is scored by its designation batches (below) |
+| Sanctions lists | OFAC SDN list (`sdn.csv`; entry dates from `sdn_advanced.zip`); UN Security Council consolidated list (XML); the EU's Financial Sanctions Files (XML); the UK Sanctions List (XML); since 16 Nov 2026 France's Registre national des gels (JSON) and Canada's Consolidated Canadian Autonomous Sanctions List (XML); since 19 Nov 2026 Australia's Consolidated List (xlsx) and Japan's asset-freeze list (CSV, with its ship file) | As the publishers update them | Entries added and removed since Headwind's last reading, by type and program; a change is scored by its designation batches (below) |
 | US Supreme Court (since 16 Nov 2026) | The Court's slip opinion feeds (this term and the last) and its dockets (JSON) | As the Court publishes | Every signed and per curiam opinion, with the Court's case title, docket number and decision date; the tariff-authority dockets tracked; no anomaly test |
 | UK Supreme Court (since 18 Nov 2026) | The Court's own site: sitemap, latest-judgments page, case pages | As the Court publishes | Every judgment this year and last, with the Court's case title, case id and neutral citation; no anomaly test |
 | Court of Justice of the EU (since 19 Nov 2026) | The Publications Office's SPARQL endpoint (the metadata behind EUR-Lex) | Same day | Every judgment of the Court of Justice and the General Court in the last 60 days; in the feed, the Grand Chamber's and full Court's and those on restrictive measures; no anomaly test |
@@ -55,7 +55,7 @@ past spike inflates a standard deviation enough to hide the next. An item is tie
 scale in the formula is never allowed below floor / 3.5, so a nearly constant history cannot
 produce a z in the hundreds.
 
-**Food lanes, two more rules beside z (`headwind-1.10`, 16 Nov 2026, Tom's yes, from the 15 Nov suite review).**
+**Food lanes, two more rules beside z (`headwind-1.10`, 16 Nov 2026, from the 15 Nov suite review).**
 Local food (WFP) and the FAO indices are also an anomaly when the latest reading is a rise above the 95th percentile
 of the same baseline (`rank`), or when the reading has risen six or more months in a row (`run`), in both cases with
 a move of at least the lane's floor (`stats.rank_run`). Why: Sudan's food prices rose a median 50% in three months to
@@ -145,7 +145,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   (an EU regime), "ONU" (a UN regime) or "Dispositif national de gel des avoirs" (a national freeze). An entry is
   national when any of its bases is national. Every one of the 1,107 legal bases on the 6 Nov file is one of the
   three; a basis that is none of them is shown on the list's status as an unknown program.
-- **Counted apart** (Tom, 16 Nov 2026). A change is reported as national freezes added, removed and changed, by type
+- **Counted apart** (16 Nov 2026). A change is reported as national freezes added, removed and changed, by type
   and by article, and scored by the observed-batch rule (France's file gives no designation date, so the batch is
   what Headwind saw added between two readings, against the earlier national additions it saw). Entries that
   restate EU and UN measures are one count line: added, removed and changed, never scored and placing no country,
@@ -185,7 +185,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **Terms.** DFAT's copyright page (read 19 Nov 2026): everything on the site but the Coat of Arms is CC BY 4.0,
   attributed "Department of Foreign Affairs and Trade website – www.dfat.gov.au"; robots.txt allows the file.
   dfat.gov.au timed out from Headwind's machine on 15 Nov and on the morning of 19 Nov, then answered in about 8 s.
-- **UN restatements counted only** (Tom, 19 Nov 2026). The 1,067 entries under Security Council regimes ("1267",
+- **UN restatements counted only** (19 Nov 2026). The 1,067 entries under Security Council regimes ("1267",
   "1718", "1988" ...) restate the UN's lists, whose terms withhold redistribution; DFAT's licence covers only its own
   material. They are kept as [type, regime] and nothing else: counted, never named, not scored, placing no country,
   and their ships left out of the cross-list. As with France, the change is split: Australia's own designations are
@@ -220,7 +220,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **Programs.** The list's 区分 is a number per program and type (40 in use; a program's people and organizations
   are often two numbers). Headwind maps each number to an English name for the page's heading (`JP_PROGRAMS`); a number not
   in the map shows as "category n" among the list's unknown programs and is counted only until it is read.
-- **UN restatements counted only** (Tom, 19 Nov 2026, as for Australia). The 1,002 entries under Security Council
+- **UN restatements counted only** (19 Nov 2026, as for Australia). The 1,002 entries under Security Council
   programs (1267/1988, Iraq, DR Congo, Sudan, 1718, Iran, Somalia, Libya, Central African Republic, Yemen, South
   Sudan, Haiti) are kept as [type, program]: counted, never named, not scored, placing no country. Category 3, Japan's
   resolution-1373 listing of people and organizations already on the UN's Al-Qaida list (each marked 重複, a
@@ -265,7 +265,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **Which decisions, without judgment.** At a court that decides few cases (the US and UK Supreme Courts, about 50 to
   70 a year), every merits decision. Where the court itself selects (a press release, a decision type), the court's
   own selection. Where neither holds, only a fixed and published text rule, marked as a text match. Never a reading
-  of importance or of subject, with one stated exception (Tom, 19 Nov 2026): a court's own subject index may select
+  of importance or of subject, with one stated exception (19 Nov 2026): a court's own subject index may select
   the cases it files under restrictive measures (sanctions), because they bear on Headwind's lists; the item says
   that this is why it is listed.
 - **Not measured.** No anomaly test and no indicator: a court's pace says nothing measured about stress. Court items
@@ -279,7 +279,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   Not covered: orders lists (the Court publishes no feed of them), opinions relating to orders and in-chambers
   opinions (other pages, not read). On 16 Nov 2026: 75 opinions (56 signed, 19 per curiam).
 - **What an item says.** That the Court issued an opinion in a case on a date, by whom (or per curiam), with the
-  Court's own case title and docket number as the Court publishes them (Tom, 15 Nov 2026), the link to the opinion
+  Court's own case title and docket number as the Court publishes them (15 Nov 2026), the link to the opinion
   and to the docket. Headwind does not summarize, characterize or score a decision. An opinion is in the feed for 14
   days from its decision date; the page lists both terms.
 - **The decision date** comes from the docket: the entry that links the opinion, or, where the entry names it
@@ -305,7 +305,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   the last (a neutral citation, `[2026] UKSC 36`, is numbered by calendar year). One item per judgment: appeals
   decided together in one judgment (six cases under `[2025] UKSC 48`) are listed together. Not covered: permission to
   appeal decisions, the Judicial Committee of the Privy Council, hearings and their video.
-- **Source: the Court's own site** (supremecourt.uk; Tom chose it on 18 Nov 2026 over The National Archives' Find
+- **Source: the Court's own site** (supremecourt.uk; chosen on 18 Nov 2026 over The National Archives' Find
   Case Law, whose Open Justice Licence excludes computational analysis without a separate licence). The site has no
   feed, and its case list filters only through a Next.js server action (`updateCases`) whose id changes with every
   build of the site; fetched as a page, `/cases?cs=Judgment+given` ignores the filter and shows the newest 15 cases of
@@ -323,7 +323,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   reading on 18 Nov 2026 read the window's 108 case pages in one go (the whole lane took 1 min 35 s). No judgment
   text, issue, facts, parties' details or written arguments are read.
 - **What an item says.** That the Court handed down a judgment, with its neutral citation, on a date, in a case
-  or cases named by the Court's own case title and case id (Tom, 15 Nov 2026, for court items), and the links: the
+  or cases named by the Court's own case title and case id (15 Nov 2026, for court items), and the links: the
   Court's PDF and the case page. Headwind does not summarize, characterize or score a judgment. A judgment is in the
   feed for 14 days from its judgment date; the page lists the window. Titles are kept exactly as the Court publishes
   them, including a few where the Court's own text has the replacement character U+FFFD in place of an apostrophe
@@ -369,7 +369,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **Which go in the feed (the strand's rule above).** The courts decide about 900 cases a year, so not every
   judgment: the Court of Justice's own selection, the judgments of its Grand Chamber and full Court (the formations
   it keeps for its weightiest cases). A judgment whose own subject words name restrictive measures (sanctions) is
-  also in the feed, under the rule's one stated exception (Tom, 19 Nov 2026; `cjeu.FEED_RESTRICTIVE_MEASURES`),
+  also in the feed, under the rule's one stated exception (19 Nov 2026; `cjeu.FEED_RESTRICTIVE_MEASURES`),
   from either court; the item says it is listed because the Court's own subject words name restrictive measures.
   On 19 Nov 2026 that was 18 judgments in the 60 days beside the 3 of the Grand Chamber. 14 days in the feed, 60 on
   the page.
@@ -384,6 +384,43 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   Maahanmuuttovirasto) reads as a person, so mistakes go toward individuals. On the 221 judgments of 19 Nov 2026: 144
   individuals, 61 organizations, 16 none.
 
+## Who listed a ship first (26 Nov 2026)
+- Ships on two or more of the lists that date their ship entries, matched by IMO number: OFAC's SDN list (since 27
+  Nov 2026: the "Created" date, `SanctionsEntry/EntryEvent` type 1, in the SDN advanced XML, `sdn_advanced.zip`,
+  matched to the entry id of `sdn.csv`; the earliest where an entry has one event per legal basis), the UK Sanctions List
+  (DateDesignated), Canada's consolidated list (DateOfListing) and Japan's ship list (its notice date). A list's
+  date for a ship is the earliest of its entries for that number. For each two lists: how many ships both list, how
+  many each listed first (with the median and largest number of days the other followed) and how many on the same
+  day. Every ship's dates are in `data/lead-time.json`.
+- "Created" is when OFAC's entry was created. For a ship removed and listed again under a new entry, it is the later
+  listing. The date serves this table only; OFAC's batch rule still uses Headwind's own readings. If the advanced XML
+  cannot be read, the dates of the reading before are kept.
+- France's and Australia's files give no designation date, so their ships are not placed in time; a ship
+  also on one of them says so (`also_on_undated`). A list whose ship measure began later can only follow: Japan's
+  ship list starts with one notice of 2 Oct 2026, and Canada's ship entries run from 21 Feb 2025.
+- These are the publishers' own dates. The table measures the publishers, not Headwind, and says nothing about a
+  ship's conduct.
+
+## A common move against the US dollar (26 Nov 2026; wording 27 Nov 2026)
+- Every currency is measured per US dollar, so a move of the dollar shows in all of them at once: on 17 Mar 2020,
+  23 of the 29 currencies Headwind reads were unusually weaker the same day. On a day when 10 or more currencies are
+  anomalies in the same direction, Headwind reports the move once, as `headwind:fx:usd-broad` (tier anomaly), and
+  those currencies' own items stay in the feed as routine, marked `common_move`, with their measures unchanged. A
+  currency that moved the other way keeps its own anomaly. The item is published every run: the median currency's
+  change per US dollar and how many currencies were unusual each way.
+- Back-test on the ECB's file, 2 Jan 2019 to 26 Nov 2026 (2,025 days): 11 days reach 10 currencies in one direction,
+  7 reach 15. Measuring each currency net of the median move was tried and not used: it removed most of the broad
+  days but raised the flags in ordinary times (897 to 1,057) and still flagged 15 currencies on 17 Mar 2020.
+- The count does not say whose move it is. 11 of the 29 currencies are the euro and the currencies of other EU and
+  EFTA countries and the UK, which can move together against the dollar on their own, so the item calls the day a
+  common move against the US dollar, not the dollar's, and names how many of the currencies are European. When more
+  than half are, it says the count alone cannot tell a move of the dollar from one of the euro and the currencies
+  that move with it. On the 11 back-test days 4 to 12 of the flagged currencies were from outside that group (fewest
+  on 14 and 15 Apr 2025, 7 of 11 European). Counting the European currencies once was tried and not used: it kept 6
+  of the 11 days and dropped the other 5, among them 12 Mar 2020 and 28 Apr 2022, when 8 of the flagged currencies
+  were from outside Europe.
+- HW-IND-4 is unchanged: a watched country's currency inside a dollar-wide move does not carry it.
+
 ## Names on list changes (`headwind-1.9`, 16 Nov 2026)
 - **What is named.** People, organizations and ships added, changed and removed on every list Headwind reads but the
   UN Security Council's: OFAC's SDN list, the EU's, the UK's, France's, Canada's, Australia's and Japan's lists (their
@@ -392,8 +429,18 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   where the list gives one. Birth dates, identity documents, street addresses, statements of reasons, aliases and
   contact details are not carried. OFAC's countries come from its own address file (`add.csv`); Canada's list prints
   no address or nationality.
-- **Why these lists and not the UN's.** Tom, 15 Nov 2026: publish what the licences allow. OFAC's and trade.gov's
-  lists are US government works. Canada allows non-commercial reproduction. Australia's DFAT site is CC BY 4.0; Japan's MOF site is under PDL1.0, compatible with CC BY 4.0. France's Licence Ouverte 2.0 and the EU's
+- **The EU's name for an entry.** Most EU entries carry several names marked strong, and the file prints them in an
+  order that moves between generations. Headwind shows the strong name with the lowest alias id (each EU name keeps
+  its id from file to file), and keeps a 12-digit digest of the entry's distinct names, not the names. A name added,
+  removed or edited is a change ("its other names changed", or "was" with the name before when the name shown
+  moved); the same names in another order are none. Before 27 Nov 2026 Headwind showed the first strong name, and two
+  reorders were counted as renames: 1,167 entries on 20 Nov and 3,493 on 26 Nov 2026, every new name one the entry
+  already had. Both changes stay in the record, tagged HW-IND-7 (more than half of the change renamed).
+- **Why these lists and not the UN's.** The suite rule (15 Nov 2026): publish what the licences allow. OFAC's and trade.gov's
+  lists are US government works. Canada allows non-commercial reproduction. Australia's DFAT site is CC BY 4.0; Japan's MOF site is under PDL1.0, compatible with CC BY 4.0. France's register states no licence, so France's
+  general rule for published public information applies (Code des relations entre le public et l'administration,
+  articles L321-1 and L322-1: free reuse, unaltered, with the source and its date of last update; read 27 Nov 2026).
+  That rule (article L322-2) and the EU's
   reuse decision (2011/833/EU) allow reuse of personal data within data-protection law; the UK's Open Government
   Licence v3.0 does not cover personal data, which leaves the question to data-protection law too (all read 16 Nov
   2026). Headwind carries the least that identifies an entry, shows a removal as a removal, and takes down on request
@@ -450,7 +497,7 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   investigation (same day) met no scheduled date in the register.
 
 ## HW-WP-1: list changes, HW-IND-1 and HW-IND-7 (register 1.4, 18 Nov 2026)
-Tom's yes to the reworded HW-WP-1 (18 Nov 2026). The hypotheses now say what can be seen, not why: HW-H-1A "OFAC
+HW-WP-1 reworded (18 Nov 2026). The hypotheses now say what can be seen, not why: HW-H-1A "OFAC
 designates ships or a procurement network in one action", HW-H-1B "BIS or USTR extend stays or suspensions before a
 scheduled date", HW-H-1C an artefact (publication lag or an identifier correction). HW-IND-1 lost its dual-use network
 half, which is a judgment Headwind cannot measure, and HW-H-1C gained an emerging indicator, HW-IND-7.
@@ -538,6 +585,22 @@ Summaries data release as printed, including bounds such as ">75" where USGS wit
 figure. They are annual and are not feed items. Headwind adds one count: the number of commodities
 for which each country is named first among the major import sources. It is a count of USGS's own
 ordering and says nothing about substitutes, stockpiles or domestic capacity.
+
+**World supply (25 Nov 2026, draft).** From the same data release's chapter table
+(MCS2026_Commodities_Data.csv, CC0), the world production and reserves rows by country. For each commodity and
+statistic, in the latest year USGS gives: the largest producer and its share of the world total, the top three
+countries' share, China's share and a Herfindahl-Hirschman index (HHI, the sum of squared percentage shares of the
+countries USGS names; 10,000 is one country). Shares are over the world total USGS prints, or over the named
+countries plus "other countries" where it prints none (reserves often have no world total). Withheld figures (W)
+are left out, so a share can be overstated where a large producer is withheld. Rows are picked by the words
+"production" and "reserves" in USGS's Statistics column, not by fixed strings, and every Section and Statistics
+value seen is kept in `data/minerals.json` (`world.statistics_seen`) so a change of wording shows. A failed read of
+this table is a warning on the usgs-mcs health entry; the import-reliance tables still pass. Context only: no feed
+item and no anomaly test. Concentration is a fact about supply, not a forecast of a disruption.
+
+**EU lists.** Each commodity also carries its entry, if any, in the EU Critical Raw Materials Act (Regulation (EU)
+2024/1252): Annex I's 17 strategic raw materials or Annex II's 34 critical ones (CC BY 4.0, European Commission). The
+annexes are copied into `headwind/minerals_world.py` and are reviewed by 24 May 2027.
 
 ## US mineral imports by country (15 Nov 2026)
 For 24 HS codes standing for minerals on the 2025 List of Critical Minerals, the Census Bureau's monthly general

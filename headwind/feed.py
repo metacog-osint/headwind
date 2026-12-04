@@ -80,7 +80,8 @@ SRC_FRANCE = {
     "publisher": "French Treasury (Direction générale du Trésor)",
     "title": "Registre national des gels (France's national asset-freeze register)",
     "url": "https://gels-avoirs.dgtresor.gouv.fr/",
-    "licence": "Licence Ouverte / Open Licence 2.0",
+    "licence": "No licence stated; public information reused under France's Code des relations entre le public et "
+               "l'administration (articles L321-1 and L322-1)",
     "grade": "A1",
     "independence_group": "fr-dgtresor-gels",
     "source_type": "official or market data",
@@ -504,7 +505,7 @@ def _rekeyed_text(vessels: list[dict]) -> str:
             f"entry and not as removed and added ({len(vessels)}): {'; '.join(rows)}{tail}.")
 
 
-# HW-IND-1 and HW-IND-7 (doctrine/indicators.json, register 1.4, Tom's yes 18 Nov 2026), measured on each list change.
+# HW-IND-1 and HW-IND-7 (doctrine/indicators.json, register 1.4, 18 Nov 2026), measured on each list change.
 IND1_SHIPS = 3          # an OFAC change that adds this many ships with IMO numbers meets HW-IND-1
 IND7_SHARE = 0.5        # renamed, re-keyed or renumbered entries above this share of a change meet HW-IND-7
 
@@ -628,6 +629,8 @@ def _names_text(s: dict, un: bool = False) -> str:
         what = []
         if r.get("name_before"):
             what.append(f"was {r['name_before']}")
+        elif r.get("aliases_changed"):
+            what.append("its other names changed")
         if r.get("type_before"):
             what.append(f"was a{'n' if r['type_before'][:1] in 'aeiou' else ''} {r['type_before']}")
         if r.get("gained"):
@@ -825,7 +828,7 @@ def _pace_text(p: dict, noun: str) -> str:
 
 def scotus_features(snapshot: dict, generated: str, valid_until: str) -> list[dict]:
     """Supreme Court opinions decided in the last two weeks, and new entries on the tariff-authority dockets. The
-    Court's own case title and docket number (Tom, 15 Nov 2026); us_person_data from scotus.us_person_data. Nothing
+    Court's own case title and docket number (15 Nov 2026); us_person_data from scotus.us_person_data. Nothing
     is summarized: the opinion and the docket are at the links."""
     lanes = snapshot.get("lanes") or {}
     accessed = (lanes.get("scotus") or {}).get("fetched_at")
@@ -873,7 +876,7 @@ def scotus_features(snapshot: dict, generated: str, valid_until: str) -> list[di
 
 def uksc_features(snapshot: dict, generated: str, valid_until: str) -> list[dict]:
     """UK Supreme Court judgments handed down in the last two weeks: the Court's own case titles, case ids and neutral
-    citation (Tom, 15 Nov 2026), the judgment date and the links. One item per judgment; joined appeals decided in
+    citation (15 Nov 2026), the judgment date and the links. One item per judgment; joined appeals decided in
     one judgment are listed together. No judgment text; us_person_data from uksc.us_person_data."""
     lanes = snapshot.get("lanes") or {}
     accessed = (lanes.get("uksc") or {}).get("fetched_at")
@@ -907,7 +910,7 @@ def uksc_features(snapshot: dict, generated: str, valid_until: str) -> list[dict
 def cjeu_features(snapshot: dict, generated: str, valid_until: str) -> list[dict]:
     """Judgments of the last two weeks that the courts' own record selects (cjeu.py): a Court of Justice judgment of
     the Grand Chamber or the full Court, and a judgment of either court whose own subject words name restrictive
-    measures (cjeu.FEED_RESTRICTIVE_MEASURES, Tom 19 Nov 2026). The case numbers and parties are the Court's own; no
+    measures (cjeu.FEED_RESTRICTIVE_MEASURES, 19 Nov 2026). The case numbers and parties are the Court's own; no
     judgment text; us_person_data from the parties."""
     accessed = ((snapshot.get("lanes") or {}).get("cjeu") or {}).get("fetched_at")
     cutoff = _plus_hours(generated, -24 * cjeu.FEED_DAYS)[:10]
@@ -1103,6 +1106,47 @@ def inspection_features(snapshot: dict, generated: str, valid_until: str, access
 
 
 
+FX_BROAD_ID = "headwind:fx:usd-broad"
+
+
+def _broad_item(b: dict, generated: str, valid_until: str, lane_accessed: str | None) -> dict:
+    """The US dollar against all the currencies the ECB quotes, one item every run. It is the anomaly on a day when
+    markets.FX_BROAD_MIN or more currencies are unusual the same way; those currencies' own items are then routine,
+    so one common move reaches COP once, not once per country. The item does not say whose move it is: the count
+    cannot tell a move of the dollar from one of the European currencies together (markets.EUROPEAN), so it says how
+    many of them are European, and says the count cannot tell when more than half are."""
+    n, m, h = len(b["currencies"]), b["quoted"], markets.FX_HORIZON
+    med = b["median_change_pct"]
+    way = "stronger" if med > 0 else "weaker" if med < 0 else "unchanged"
+    title = (f"US dollar: {b['dollar']} against {n} of {m} currencies at once in {h} business days" if b["broad"]
+             else f"US dollar against {m} currencies: median currency {abs(med):.1f}% "
+                  f"{'weaker' if med > 0 else 'stronger' if med < 0 else 'unchanged'} in {h} business days")
+    summary = (f"Of the {m} currencies the ECB quoted on {b['date']}, {b['flagged_weaker']} were unusually weaker "
+               f"against the US dollar over {h} business days and {b['flagged_stronger']} unusually stronger, each "
+               f"against its own {markets.FX_WINDOW} earlier {h}-day changes; the median currency moved "
+               f"{med:+.2f}% per US dollar (the dollar {way}). When {markets.FX_BROAD_MIN} or more are unusual the "
+               f"same way on one day, they are reported once, here, as one common move against the US dollar; those "
+               f"currencies' own items stay routine.")
+    if b["broad"]:
+        eu = b.get("european", 0)
+        summary += (f" Moved together on {b['date']}: {', '.join(b['currencies'])}; {eu} of the {n} are the euro or "
+                    f"currencies of other EU and EFTA countries and the UK.")
+        if 2 * eu > n:
+            summary += (" With most of them European, the count alone does not tell a move of the US dollar from "
+                        "one of the euro and the European currencies that move with it.")
+    return _observation(
+        FX_BROAD_ID, title, summary + " ECB reference rates, restated per US dollar.",
+        anomaly=b["broad"], data_as_of=f"{b['date']}T00:00:00Z", generated=generated, valid_until=valid_until,
+        countries=[], ncf=["provide_funding_liquidity", "provide_capital_markets"], requirement_ids=["HW-PIR-4"],
+        measures={"quoted": m, "flagged_weaker": b["flagged_weaker"], "flagged_stronger": b["flagged_stronger"],
+                  "median_change_pct": med, "common_move": n},
+        anchor="fx", source=SRC_ECB, indicator_id="HW-IND-4",
+        baseline_ref=f"rolling: each currency against its own {markets.FX_WINDOW} prior {h}-day changes "
+                     f"(|z| >= {stats.Z_ANOMALY:g}, a move of at least {markets.FX_FLOOR:g}%); one common move "
+                     f"when {markets.FX_BROAD_MIN} or more are anomalies the same way",
+        coverage=1.0, lane_accessed=lane_accessed, ascope=["events"])
+
+
 def live_features(snapshot: dict) -> list[dict]:
     generated = snapshot["generated_at"]
     valid_until = _plus_hours(generated, 48)
@@ -1112,6 +1156,7 @@ def live_features(snapshot: dict) -> list[dict]:
     def accessed(lane: str) -> str | None:
         return (lanes.get(lane) or {}).get("fetched_at")
 
+    broad = markets.broad_move(snapshot.get("fx") or [])
     for f in snapshot.get("fx") or []:
         cc = f.get("country")
         name = (geo.name(cc) if cc else None) or ("Euro area" if f["currency"] == "EUR" else f["currency"])
@@ -1121,17 +1166,25 @@ def live_features(snapshot: dict) -> list[dict]:
             f"in {markets.FX_HORIZON} business days ({_z_text(f['z'])})",
             f"{f['per_usd']:g} {f['currency']} per US dollar on {f['date']}, against {f['prior_per_usd']:g} on "
             f"{f['prior_date']}. Measured against the currency's own {f['baseline_n']} earlier "
-            f"{markets.FX_HORIZON}-day changes. ECB reference rate, restated per US dollar.",
-            anomaly=f["anomaly"], data_as_of=f"{f['date']}T00:00:00Z", generated=generated, valid_until=valid_until,
+            f"{markets.FX_HORIZON}-day changes. ECB reference rate, restated per US dollar."
+            + (f" Part of a common move against the US dollar: {len(broad['currencies'])} of {broad['quoted']} currencies "
+               f"were unusual the same way on {f['date']}, reported once as {FX_BROAD_ID}." if f.get("common_move")
+               else ""),
+            anomaly=bool(f["anomaly"] and not f.get("common_move")), data_as_of=f"{f['date']}T00:00:00Z",
+            generated=generated, valid_until=valid_until,
             countries=[cc] if cc else [], ncf=["provide_funding_liquidity", "provide_capital_markets"],
             requirement_ids=["HW-PIR-4"],
             measures={"per_usd": f["per_usd"], "change_pct": f["change_pct"], "z": f["z"],
-                      "baseline_n": f["baseline_n"], "flag_rate": f.get("flag_rate")},
+                      "baseline_n": f["baseline_n"], "flag_rate": f.get("flag_rate"),
+                      **({"common_move": True} if f.get("common_move") else {})},
             anchor="fx", source=SRC_ECB, indicator_id="HW-IND-4",
             baseline_ref=f"rolling: the series' own {markets.FX_WINDOW} prior {markets.FX_HORIZON}-day changes; "
                          f"anomaly at |z| >= {stats.Z_ANOMALY:g} and a move of at least {markets.FX_FLOOR:g}%",
             coverage=1.0, lane_accessed=accessed("fx"), ascope=["events"],
             hypothesis_id="HW-H-2A" if cc in WATCHED else None))
+
+    if broad:
+        feats.append(_broad_item(broad, generated, valid_until, accessed("fx")))
 
     for o in snapshot.get("fx_official") or []:
         if o.get("stale"):
@@ -1302,7 +1355,8 @@ def country_view(snapshot: dict) -> list[dict]:
         row = {"country": cc, "name": geo.name(cc) or cc}
         row["daily"] = None if not daily else {
             "currency": daily["currency"], "per_usd": daily["per_usd"], "change_pct": daily["change_pct"],
-            "z": daily["z"], "anomaly": daily["anomaly"], "date": daily["date"],
+            "z": daily["z"], "anomaly": bool(daily["anomaly"] and not daily.get("common_move")),
+            "common_move": bool(daily.get("common_move")), "date": daily["date"],
             "note": None if daily.get("country") == cc else f"{daily['currency']}, the currency in use"}
         row["official"] = None if not o else {k: o[k] for k in ("per_usd", "change_pct", "z", "anomaly", "period",
                                                                 "stale")}
@@ -1326,7 +1380,8 @@ def country_view(snapshot: dict) -> list[dict]:
         if not f and cc in missing:
             row["local_food_missing"] = missing[cc]
         present = []
-        if any(x and x.get("anomaly") and not x.get("stale") for x in (by_cc.get(cc), o, w)):
+        if any(x and x.get("anomaly") and not x.get("stale") and not x.get("common_move")
+               for x in (by_cc.get(cc), o, w)):
             present.append("HW-IND-4")
         if f and f.get("anomaly"):
             present.append("HW-IND-6")
@@ -1357,7 +1412,9 @@ def build_feed(snapshot: dict) -> dict:
                     "Federal Register and its public inspection US public domain; USITC tariff schedule releases and White House presidential actions US government works; UN Security Council list, no "
                     "licence stated; EU financial "
                     "sanctions list, European Commission reuse notice; UK Sanctions List, Open Government Licence v3.0; "
-                    "France's Registre national des gels, Licence Ouverte 2.0; Canada's consolidated autonomous "
+                    "France's Registre national des gels, no licence stated, reused as public information under France's "
+                    "Code des relations entre le public et l'administration (articles L321-1 and L322-1); "
+                    "Canada's consolidated autonomous "
                     "sanctions list, non-commercial reproduction (Canada.ca terms); Australian Sanctions Consolidated "
                     "List, CC BY 4.0 (Department of Foreign Affairs and Trade website – www.dfat.gov.au); Japan's "
                     "asset-freeze list, PDL1.0 (出典：財務省ウェブサイト, edited by Headwind); UN press "

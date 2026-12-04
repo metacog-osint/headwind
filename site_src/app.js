@@ -78,7 +78,13 @@
     var an = [], far = null;
     // Each unusual reading, and the one furthest from its own normal (largest |z|) for today's reading.
     function add(text, z) { an.push(text); if (typeof z === "number" && (!far || Math.abs(z) > Math.abs(far.z))) { far = { text: text, z: z }; } }
-    fx.forEach(function (f) { if (f.anomaly) { add((names[f.country] || f.currency) + " (" + f.currency + "): " + Math.abs(f.change_pct).toFixed(1) + "% " + f.direction + " against the US dollar in 5 business days, z " + zText(f.z), f.z); } });
+    // One common move against the dollar (10 or more currencies unusual the same way) is one line, not one per currency.
+    var common = fx.filter(function (f) { return f.common_move; });
+    if (common.length) {
+      add("US dollar: " + (common[0].direction === "weaker" ? "stronger" : "weaker") + " against " + common.length + " of " + fx.length +
+        " currencies at once in 5 business days (" + common.map(function (f) { return f.currency; }).sort().join(", ") + ")", null);
+    }
+    fx.forEach(function (f) { if (f.anomaly && !f.common_move) { add((names[f.country] || f.currency) + " (" + f.currency + "): " + Math.abs(f.change_pct).toFixed(1) + "% " + f.direction + " against the US dollar in 5 business days, z " + zText(f.z), f.z); } });
     en.forEach(function (e) { if (e.anomaly) { add(e.name + ": " + pct(e.change_pct) + " in 5 trading days, z " + zText(e.z), e.z); } });
     fao.forEach(function (c) { if (c.anomaly) { add(c.name + " (" + c.period + "): " + pct(c.change_pct) + " on the month, z " + zText(c.z) + foodRules(c), c.z); } });
     ps.forEach(function (c) { if (c.anomaly) { add(c.name + " (" + c.period + "): " + pct(c.change_pct) + " on the month, z " + zText(c.z), c.z); } });
@@ -178,6 +184,24 @@
       " Canadian and " + Number((vc.without_imo || {})["australia-dfat"] || 0) +
       " Australian entries give no IMO number (Australia's ships under UN regimes are counted only, not matched)." + ((vc.from_earlier_run || []).length ? " From an earlier reading: " + vc.from_earlier_run.join(", ") + "." : "")) +
       ' <a href="data/vessels.json">Every ship, with each list\'s entry ids, name and flag</a>.</p>' : "";
+    // Which publisher listed a ship first, by the lists' own dates (OFAC, UK, Canada, Japan).
+    var vl = s.vessel_lead || {};
+    var short = { "ofac-sdn": "OFAC", "uk-sanctions": "the UK", "canada-sema": "Canada", "japan-mof": "Japan" };
+    var cap = { "ofac-sdn": "OFAC", "uk-sanctions": "UK", "canada-sema": "Canada", "japan-mof": "Japan" };
+    function firstText(p, l) {
+      var f = (p.first || {})[l] || {};
+      return short[l] + " first for " + Number(f.ships || 0).toLocaleString() + (f.ships ? " (median " + f.median_days + " days, at most " + Number(f.max_days).toLocaleString() + ")" : "");
+    }
+    document.getElementById("vessel-lead").innerHTML = (vl.pairs || []).length ? '<p class="small muted">' + esc(
+      "Who listed a ship first, by each list's own date: " + Number(vl.ships_on_two_or_more_dated || 0).toLocaleString() +
+      " ships are on two or more of the OFAC, UK, Canadian and Japanese lists. " + vl.pairs.map(function (p) {
+        return cap[p.lists[0]] + " and " + cap[p.lists[1]] + ", " + Number(p.ships).toLocaleString() + " ships: " +
+          firstText(p, p.lists[0]) + ", " + firstText(p, p.lists[1]) + ", same day " + Number(p.same_day).toLocaleString();
+      }).join("; ") + ". Each list's ship dates run " + Object.keys(vl.date_range || {}).map(function (l) {
+        var r = vl.date_range[l];
+        return "for " + short[l] + (r[0] === r[1] ? " only on " + r[0] : " from " + r[0] + " to " + r[1]);
+      }).join(", ") + ", so a list whose ship measure began later can only follow. OFAC's date is the day its entry was created. France's and Australia's files give no date. These are the publishers' dates: they measure the publishers, not Headwind, and say nothing about the ship.") +
+      ' <a href="data/lead-time.json">Every ship, with each list\'s date</a>.</p>' : "";
     // ideas#264: a bare two-letter country code (some lists print RU, UA) reads as the country's name; names pass through.
     var REGION = (function () { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) { return null; } })();
     function country(c) {
@@ -207,6 +231,7 @@
     function changedWho(r) {
       var what = [];
       if (r.name_before) { what.push("was " + r.name_before); }
+      else if (r.aliases_changed) { what.push("its other names changed"); }
       if (r.type_before) { what.push("was " + r.type_before); }
       if ((r.gained || []).length) { what.push("programs gained " + r.gained.join(", ")); }
       if ((r.lost || []).length) { what.push("programs lost " + r.lost.join(", ")); }
@@ -341,14 +366,15 @@
       return '<div class="row"><div class="row-title"><span>' + esc(d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "")) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(d.publisher + ". " + lines.join(" ")) + "</div>" + named(d) + "</div>";
     }).join("") || (sl.length ? '<p class="small muted">No change seen in the last 30 days of readings. Compared since ' + esc(when(sl[0].baseline_set_at)) + ".</p>" : "");
     table("screening-table", ["List", "Publisher", "Entries", "Publisher's last update"], sl.map(function (l) {
-      return ['<a href="' + esc(l.url) + '" rel="noopener">' + esc(l.name) + "</a>", esc(l.publisher), esc(Number(l.total).toLocaleString()), esc(day(l.source_last_updated))];
+      return ['<a href="' + esc(l.url) + '" rel="noopener">' + esc(l.name) + "</a>", esc(l.publisher), esc(Number(l.total).toLocaleString() + (l.ended ? " (" + Number(l.ended).toLocaleString() + " past their end date)" : "")), esc(day(l.source_last_updated))];
     }));
 
     var mn = s.minerals || {};
     if ((mn.import_sources || []).length) {
       document.getElementById("minerals-note").innerHTML = esc("Net import reliance in " + mn.reliance_year + " is imports less exports, adjusted for stock changes, as a share of US consumption. Import shares are for " + mn.sources_period + ". Annual figures, copied as published in the ") +
         '<a href="' + esc(mn.url) + '" rel="noopener">' + esc("USGS Mineral Commodity Summaries " + String(mn.edition || "").replace("MCS", "") + " data release") + "</a>" + esc(mn.published ? " of " + day(mn.published + "T12:00:00Z") + "." : ".") +
-        esc(" The table lists the " + mn.import_sources.length + " commodities in the Summaries' import-sources figure; the ") + '<a href="data/minerals.json">data file</a>' + esc(" also has net import reliance for " + (mn.reliance || []).length + " commodities.");
+        esc(" The table lists the " + mn.import_sources.length + " commodities in the Summaries' import-sources figure; the ") + '<a href="data/minerals.json">data file</a>' + esc(" also has net import reliance for " + (mn.reliance || []).length + " commodities." +
+          (mn.read_from && mn.read_from.copy === "stored" ? " ScienceBase did not answer the last reading, so these figures come from Headwind's stored copy of the same release, which matches the checksums USGS lists." : ""));
       table("minerals-table", ["Commodity", "Net import reliance", "Import sources and their share"], mn.import_sources.map(function (m) {
         return [esc(m.commodity), esc(m.reliance_text ? m.reliance_text + "%" : "not given"),
           esc((m.shares || []).map(function (x) { return x.source + " " + x.pct + "%"; }).join(", ") || "not given")];
@@ -365,6 +391,23 @@
       }
       var firsts = (mn.by_source || []).filter(function (b) { return b.named_first > 1; }).slice(0, 8).map(function (b) { return b.source + " " + b.named_first; });
       document.getElementById("minerals-first").textContent = firsts.length ? "Named first among major import sources, out of the " + mn.with_sources + " commodities with sources given: " + firsts.join(", ") + "." : "";
+      var wd = mn.world || {}, eu = mn.eu_list;
+      var euNote = eu ? " EU marks the commodity's entry in the " + eu.title + " (" + eu.citation + "): strategic (" + eu.strategic_count + " materials) or critical (" + eu.critical_count + ")." : "";
+      if (wd.status === "ok" && (wd.series || []).length) {
+        var prod = wd.series.filter(function (x) { return x.kind === "production"; });
+        document.getElementById("world-note").innerHTML = esc("World production by country, latest year USGS gives, from the ") +
+          '<a href="' + esc(wd.item_url) + '" rel="noopener">' + esc(wd.title || "Mineral Commodity Summaries") + "</a>" +
+          esc(" (" + wd.file + ", CC0). " + wd.note + euNote + (wd.read_from && wd.read_from.copy === "stored" ? " ScienceBase did not answer the last reading, so this table comes from Headwind's stored copy of the same file, which matches the checksum USGS lists." : "") + " Reserves are in the ") + '<a href="data/minerals.json">data file</a>' + esc(".");
+        table("world-table", ["Commodity", "Statistic", "Year", "Largest producer", "Top 3", "China", "HHI", "EU"], prod.map(function (x) {
+          return [esc(x.commodity), esc(x.statistic + (x.unit ? ", " + x.unit : "")), esc(x.year),
+            esc(x.top.country + " " + Math.round(x.top.share * 100) + "%"), esc(Math.round(x.top3_share * 100) + "%"),
+            esc(x.china_share === null || x.china_share === undefined ? "not named" : Math.round(x.china_share * 100) + "%"),
+            esc(Number(x.hhi).toLocaleString()), esc(x.eu ? x.eu.list : "")];
+        }));
+      } else {
+        document.getElementById("world-note").textContent = wd.status === "failed" ? "The world production table was not read on the last run: " + (wd.error || "") : "Not read yet.";
+        table("world-table", [], []);
+      }
     } else {
       table("minerals-table", [], []);
     }
