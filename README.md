@@ -30,7 +30,8 @@ Headwind reports measurements. It states no probability and gives no investment 
   `headwind-entities.about.json`, which credits each list (publisher, title, source, licence and its link, the
   attribution its terms ask for, what Headwind changed and what is left out); the release notes give the same
   credits. A screening-list entry whose end date has passed carries its `endDate` and no topic. Replaced every run.
-- Release `state`: the run state the workflow restores; `state-YYYY-qN`: dated copies.
+- Release `state`: the run state the workflow restores. `state-YYYY-qN`: dated copies, made from 18 Nov to
+  27 Nov 2026; no new copies go there, and the existing ones stay.
 - Every release carries `SHA256SUMS` and `headwind-manifest.json` with the SHA-256 of each of its files. To check
   a copy: `sha256sum -c SHA256SUMS --ignore-missing`, or `python -m headwind.manifest verify headwind-manifest.json`.
 
