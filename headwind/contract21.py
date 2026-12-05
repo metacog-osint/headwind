@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from . import food
 
-CONTRACT_REV = "2.1"
+CONTRACT_REV = "2.2"
 _END = "T00:00:00Z"
 
 
