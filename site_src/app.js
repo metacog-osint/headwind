@@ -154,8 +154,32 @@
       .concat((s.local_food_missing || []).map(function (m) { return (names[m.country] || m.country) + " (" + m.reason + ")"; }));
     document.getElementById("wfp-missing").textContent = gone.length ? "No recent data: " + gone.join("; ") + "." : "";
 
-    document.getElementById("calendar").innerHTML = (s.events || []).map(function (e) {
-      return '<div class="row"><div class="row-title"><span>' + esc(e.title) + '</span><span class="badge">' + esc(e.date) + "</span></div></div>";
+    // Dates that share a day and a title stem (one notice per country, as in a USTR Section 301 batch) become one row
+    // that opens to the list. Fewer than three never group, so the single scheduled decisions stay as they are.
+    function eventStem(e) {
+      return String(e.title).replace(/ \(date named in the rule\)$/, "").replace(/(Practices|Investigation) of (the )?.+? (Relating|Concerning|Regarding)/, "$1 of {country} $3");
+    }
+    function eventLabel(stem) {
+      var m = /^(.+?): .*Section 301 Investigation.* Relating to (.+)$/.exec(stem);
+      return m ? m[1] + " Section 301, " + m[2].replace(/\s+in Manufacturing Sectors$/, "").replace(/^Structural/, "structural").replace(/ and Production$/, "") : stem;
+    }
+    var evGroups = {}, evOrder = [];
+    (s.events || []).forEach(function (e) {
+      var k = e.date + "|" + eventStem(e);
+      if (!evGroups[k]) { evGroups[k] = []; evOrder.push(k); }
+      evGroups[k].push(e);
+    });
+    document.getElementById("calendar").innerHTML = evOrder.map(function (k) {
+      var g = evGroups[k], e = g[0];
+      if (g.length < 3) {
+        return g.map(function (x) {
+          return '<div class="row"><div class="row-title"><span>' + esc(x.title) + '</span><span class="badge">' + esc(x.date) + "</span></div></div>";
+        }).join("");
+      }
+      return '<div class="row"><div class="row-title"><span>' + esc(eventLabel(eventStem(e)) + ": " + g.length + " notices") + '</span><span class="badge">' + esc(e.date) + "</span></div>" +
+        '<details class="small"><summary>Show the ' + g.length + " notices</summary>" + g.map(function (x) {
+          return '<div><a href="' + esc((x.source || {}).url || "") + '" rel="noopener">' + esc(x.title) + "</a></div>";
+        }).join("") + "</details></div>";
     }).join("") || '<p class="small muted">No dates collected.</p>';
 
     var lists = s.sanctions_lists || [];
@@ -412,11 +436,13 @@
       table("minerals-table", [], []);
     }
 
+    // A notice on public inspection carries its coming Federal Register date; until that date arrives it is "to be published".
+    var todayUtc = String(s.generated_at || new Date().toISOString()).slice(0, 10);
     var ruleRows = (s.controls || []).map(function (r) {
       var bits = [String(r.action || "").replace(/[.;\s]+$/, "")];
       if (r.effective_on) { bits.push("effective " + r.effective_on); }
       if ((r.named_dates || []).length) { bits.push("later dates named: " + r.named_dates.join(", ")); }
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
+      return '<div class="row"><div class="row-title"><span><a href="' + esc(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(String(r.published_date) > todayUtc ? "to be published " + r.published_date : r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
     });
     // #rules-list carries data-tic-fold="6": the newest six, then "Show all N" (tic-fold.js).
     document.getElementById("rules-list").innerHTML = ruleRows.length ? ruleRows.join("")

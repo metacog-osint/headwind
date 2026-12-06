@@ -2759,3 +2759,47 @@ class TestWatchFixes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestComingDatesAndPublishedMark(unittest.TestCase):
+    """Review sweep 3 (6 Dec 2026): a same-day batch is one row; a rule dated after today is not yet published."""
+
+    def _page(self, snap):
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.json"
+            f.write_text(json.dumps(snap), encoding="utf-8")
+            h = Path(d) / "h.js"
+            h.write_text((ROOT / "tests" / "unusual_harness.js").read_text(encoding="utf-8").replace(
+                "fx: els[\"fx-table\"] && els[\"fx-table\"].innerHTML", "fx: els[\"fx-table\"] && els[\"fx-table\"].innerHTML, calendar: els.calendar && els.calendar.innerHTML, rules: els[\"rules-list\"] && els[\"rules-list\"].innerHTML"), encoding="utf-8")
+            out = subprocess.run([node, str(h), str(ROOT / "site_src" / "app.js"), str(f)],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout
+        return json.loads(out)
+
+    def test_a_batch_sharing_a_date_and_stem_is_one_row(self):
+        t = "USTR: Notice of Determination and Request for Comments Concerning Proposed Action in the Section 301 Investigation of Acts, Policies, and Practices of %s Relating to Structural Excess Capacity and Production in Manufacturing Sectors (date named in the rule)"
+        ev = [{"id": "a", "date": "2026-12-09", "title": "Federal Reserve FOMC rate decision"}]
+        ev += [{"id": "n%d" % i, "date": "2027-01-05", "title": t % c, "source": {"url": "https://example.org/%d" % i}}
+               for i, c in enumerate(["Malaysia", "the European Union", "Japan", "Korea"])]
+        page = self._page({"generated_at": "2026-12-06T12:00:00+00:00", "events": ev})
+        rows = page["calendar"].count('<div class="row">')
+        self.assertEqual(rows, 2)
+        self.assertIn("4 notices", page["calendar"])
+        self.assertIn("Show the 4 notices", page["calendar"])
+        self.assertIn("Federal Reserve FOMC rate decision", page["calendar"])
+
+    def test_two_events_on_one_day_are_not_grouped(self):
+        ev = [{"id": "a", "date": "2026-12-09", "title": "A decision"}, {"id": "b", "date": "2026-12-09", "title": "B decision"}]
+        page = self._page({"generated_at": "2026-12-06T12:00:00+00:00", "events": ev})
+        self.assertEqual(page["calendar"].count('<div class="row">'), 2)
+        self.assertNotIn("notices", page["calendar"])
+
+    def test_a_rule_dated_after_today_is_marked_to_be_published(self):
+        c = [{"agency": "BIS", "title": "Clarifications", "url": "https://example.org/r1", "published_date": "2026-12-07", "action": "Clarifies"},
+             {"agency": "BIS", "title": "Older rule", "url": "https://example.org/r2", "published_date": "2026-12-06", "action": "Amends"}]
+        page = self._page({"generated_at": "2026-12-06T12:00:00+00:00", "controls": c})
+        self.assertIn("to be published 2026-12-07", page["rules"])
+        self.assertNotIn("to be published 2026-12-06", page["rules"])
