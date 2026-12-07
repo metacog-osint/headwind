@@ -127,6 +127,9 @@ def apply(features: list[dict], snapshot: dict) -> list[dict]:
         family, key = parts[1], parts[2] if len(parts) > 2 else ""
         row = rows.get(family, {}).get(key) or {}
         p["subject_id"] = p["id"]
+        # The run is stamped when it starts and the lists are read after, so a reading's time can pass the stamp:
+        # data_as_of is never later than publication.
+        p["data_as_of"] = min(p["data_as_of"], p["published_at"])
         start, end, precision = event_times(family, row, p["data_as_of"])
         p["event_start"] = start
         if end and end >= start:

@@ -80,6 +80,22 @@ class Fields(unittest.TestCase):
         self.assertEqual(stored["ecb"]["data_as_of"], "2026-11-23")
 
 
+class DataAsOf(unittest.TestCase):
+    def test_a_reading_after_the_run_stamp_is_capped(self):
+        late = change("20261123T1200", "2026-11-23T12:00:53Z", "2026-11-23T06:00:00Z")
+        f = item(f"headwind:sanctions:{late['id']}", late["detected_at"])
+        contract21.apply([f], {"sanctions": [late]})
+        p = f["properties"]
+        self.assertEqual(p["data_as_of"], p["published_at"])
+        self.assertEqual(p["last_change_at"], p["published_at"])
+        self.assertEqual(p["event_end"], late["detected_at"])     # when the list was read
+
+    def test_earlier_times_are_kept(self):
+        f = item("headwind:control:x")
+        contract21.apply([f], {})
+        self.assertEqual(f["properties"]["data_as_of"], "2026-11-20T00:00:00Z")
+
+
 class ListChanges(unittest.TestCase):
     """Each list change is its own subject, so no change drops out of a log that has no reading key (COP's ledger)."""
 
