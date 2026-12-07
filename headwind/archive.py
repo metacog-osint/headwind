@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -118,14 +117,6 @@ def append_fetch_index(index_path: Path, history_dir: Path, now: datetime | None
     return len(rows)
 
 
-def vessels_digest(path: Path) -> str:
-    """12-hex digest of data/vessels.json without its run times, so a run that changed no ship has the same digest."""
-    doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    doc.pop("generated_at", None)
-    (doc.get("summary") or {}).pop("checked_at", None)
-    return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
-
-
 # Public window. history/ keeps every file in the private archive's history lane (tools/tic_archive.py, a snapshot
 # per run). The committed copy keeps a rolling window: a dated file leaves the tree once its last day is more than
 # PUBLIC_DAYS old, and only files dated on or after PUBLIC_WINDOW_FROM, so everything committed before that date stays
@@ -183,16 +174,11 @@ def main(argv=None) -> int:
     a.add_argument("--snapshot", default="data/snapshot.json")
     a.add_argument("--raw-index", default="data/raw/index.jsonl")
     a.add_argument("--history", default="history")
-    v = sub.add_parser("vessels-digest", help="print the digest of data/vessels.json")
-    v.add_argument("path")
     args = ap.parse_args(argv)
     if args.cmd == "outside-window":
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else None
         out = "".join(rel + "\n" for rel in outside_window(Path(args.history), now=now, days=args.days))
         sys.stdout.buffer.write(out.encode("utf-8"))      # "\n" on every system: the workflow reads it in bash
-        return 0
-    if args.cmd == "vessels-digest":
-        print(vessels_digest(Path(args.path)))
         return 0
     snap = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
     n = append_deltas(snap, Path(args.history))
