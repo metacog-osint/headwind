@@ -25,6 +25,13 @@
     if (r.indexOf("run") >= 0) { b.push(w.rise_run + " monthly rises in a row"); }
     return b.length ? " (flagged by: " + b.join("; ") + ")" : "";
   }
+  // FAO's price-anomaly indicator on a country's series (fao_ifpa): shares in FAO's two high classes, then the median.
+  function ifpaText(w) {
+    var f = w.fao_ifpa;
+    if (!f) { return "too few series with five years of prices"; }
+    return Math.round(f.share_high * 100) + "% abnormally high, " + Math.round(f.share_moderate * 100) +
+      "% moderately high (median " + (f.median > 0 ? "+" : "") + Number(f.median).toFixed(2) + ", " + f.series + " series)";
+  }
   function rate(v) { return v === null || v === undefined ? "" : Math.round(v * 100) + "%"; }
   function flag(a) { return a ? ' <span class="badge badge-warn">unusual</span>' : ""; }
   var T = window.TicTime;
@@ -131,10 +138,11 @@
         esc(zText(c.z)), esc(rate(c.flag_rate)), esc(c.period)];
     }));
     if (s.pinksheet_updated) { document.getElementById("ps-note").textContent += " The World Bank updated the file on " + s.pinksheet_updated + "."; }
-    table("wfp-table", ["Country", "3-month median change", "z", "Series rising", "Price series", "Markets", "Month"],
+    table("wfp-table", ["Country", "3-month median change", "z", "Series rising", "Price series", "Markets", "Month",
+      "FAO price-anomaly indicator"],
       fresh.slice().sort(function (a, b) { return b.median_change_pct - a.median_change_pct; }).map(function (w) {
         return [esc(names[w.country] || w.country) + flag(w.anomaly), esc(pct(w.median_change_pct)), esc(zText(w.z)),
-          esc(Math.round(w.share_rising * 100) + "%"), esc(w.series), esc(w.markets), esc(w.period)];
+          esc(Math.round(w.share_rising * 100) + "%"), esc(w.series), esc(w.markets), esc(w.period), esc(ifpaText(w))];
       }));
     function num(v) { return v === null || v === undefined ? "" : Number(v).toLocaleString(undefined, { maximumSignificantDigits: 6 }); }
     function cell(x, level, change, period, extra) {

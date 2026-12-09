@@ -381,9 +381,18 @@ class TestWfpCache(unittest.TestCase):
     def test_a_current_reading_is_kept(self):
         kept = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,
                 "z": 0.1, "baseline_n": 60, "flag_rate": 0.0, "months_old": 1, "stale": False, "anomaly": False,
-                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "market_fx": None}
+                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "fao_ifpa": None,
+                "market_fx": None}
         got, fetched = self._run(kept)
         self.assertEqual((fetched, got["median_change_pct"]), ([], 1.0))
+
+    def test_a_reading_from_before_the_fao_indicator_is_read_again(self):
+        old = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,
+               "z": 0.1, "baseline_n": 60, "flag_rate": 0.0, "months_old": 1, "stale": False, "anomaly": False,
+               "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "market_fx": None}
+        got, fetched = self._run(old)
+        self.assertEqual(len(fetched), 1)
+        self.assertIn("fao_ifpa", got)
 
     def test_a_reading_whose_run_was_counted_over_the_changes_is_read_again(self):
         old = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,

@@ -20,7 +20,7 @@ from tic_doctrine import CONTRACT, __version__ as KIT_VERSION, geo  # noqa: E402
 from . import batches, cjeu, contract21, controls, food, inspection, markets, pinksheet, scotus, stats, tariffs, uksc, unpress  # noqa: E402
 
 SITE = "https://headwind.theintelligence.company"
-METHOD = "headwind-1.11"
+METHOD = "headwind-1.12"
 DELTA_DAYS = 7       # a list change stays in the feed this long after Headwind saw it
 RULE_DAYS = 14       # a Federal Register document stays in the feed this long after publication
 LANGUAGE_KEY = "https://github.com/metacog-osint/tic-doctrine/blob/main/docs/language-key.md"
@@ -356,6 +356,17 @@ def _month_end_by(period: str, generated: str, published: str | None = None) -> 
 
 def _z_text(z) -> str:
     return "no baseline yet" if z is None else f"z {z:+.1f}"
+
+
+def _ifpa_text(w: dict) -> str:
+    """One sentence on FAO's price-anomaly indicator for a local-food reading (headwind-1.12), else ""."""
+    f = w.get("fao_ifpa")
+    if not f:
+        return ""
+    return (f" FAO's price-anomaly indicator (the SDG 2.c.1 method, worked out by Headwind on these nominal prices; "
+            f"not a figure FAO publishes) on the {f['series']} series with five years of prices: "
+            f"{round(f['share_high'] * 100)}% abnormally high (1 or more), {round(f['share_moderate'] * 100)}% "
+            f"moderately high (0.5 to under 1), median {f['median']:+.2f}.")
 
 
 def _observation(item_id: str, title: str, summary: str, *, anomaly: bool, data_as_of: str, generated: str,
@@ -1304,14 +1315,16 @@ def live_features(snapshot: dict) -> list[dict]:
             f"{w['series']} price series ({_z_text(w['z'])})",
             f"Median {food.WFP_HORIZON}-month change to {w['period']} across {w['series']} market-and-commodity "
             f"series in {w['markets']} markets; {round(w['share_rising'] * 100)}% of series rose. Nominal prices in "
-            f"local currency, judged against the country's own {w['baseline_n']} earlier medians.{_rules_text(w)}",
+            f"local currency, judged against the country's own {w['baseline_n']} earlier medians.{_rules_text(w)}"
+            f"{_ifpa_text(w)}",
             anomaly=w["anomaly"], data_as_of=_month_end_by(w["period"], generated, w.get("hdx_last_modified")),
             generated=generated,
             valid_until=valid_until, countries=[cc], ncf=["provide_food_products", "provide_agricultural_products"],
             requirement_ids=["HW-PIR-5"],
             measures={"median_change_pct": w["median_change_pct"], "series": w["series"], "markets": w["markets"],
                       "share_rising": w["share_rising"], "z": w["z"], "baseline_n": w["baseline_n"], "flag_rate": w.get("flag_rate"),
-                      "rules": w.get("rules", []), "rise_run": w.get("rise_run")},
+                      "rules": w.get("rules", []), "rise_run": w.get("rise_run"),
+                      **{f"fao_ifpa_{k}": v for k, v in (w.get("fao_ifpa") or {}).items() if k != "method"}},
             anchor="local-food", source={**SRC_WFP, "url": w.get("dataset") or SRC_WFP["url"]},
             indicator_id="HW-IND-6",
             baseline_ref=f"rolling: the country's own {food.WFP_WINDOW} prior monthly medians; anomaly at "

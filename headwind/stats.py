@@ -109,6 +109,64 @@ def rank_run(value: float, base: list[float], floor: float, run: int, base_runs:
     return out
 
 
+IFPA_GAMMA = 0.4         # FAO's weight on the quarterly part; the annual part takes the rest
+IFPA_MIN_YEARS = 5       # the year analysed and at least four earlier years of the same calendar month
+IFPA_MODERATE, IFPA_HIGH = 0.5, 1.0
+
+
+def _months_back(period: str, n: int) -> str:
+    y, m = int(period[:4]), int(period[5:7]) - n
+    while m < 1:
+        y, m = y - 1, m + 12
+    return f"{y:04d}-{m:02d}"
+
+
+def weighted_mean_sd(xs: list[float]) -> tuple[float, float]:
+    """Mean and standard deviation of `xs` (in time order) with weights 1, 2, ... n, so a later year counts for
+    more. The standard deviation is FAO's form: sum of w(x - mean)^2 over ((n - 1) / n) times the sum of w."""
+    n = len(xs)
+    ws = range(1, n + 1)
+    total = sum(ws)
+    mean = sum(w * x for w, x in zip(ws, xs)) / total
+    var = sum(w * (x - mean) ** 2 for w, x in zip(ws, xs)) / ((n - 1) / n * total)
+    return mean, math.sqrt(var)
+
+
+def ifpa(monthly: dict[str, float], period: str) -> dict | None:
+    """FAO's Indicator of Food Price Anomalies (SDG indicator 2.c.1, equations 1 to 3 of its metadata sheet of
+    29 July 2024) for one monthly price series at `period` ("YYYY-MM").
+
+    growth    = (price now / price k months before) ^ (1 / k) - 1, for k = 3 (quarterly) and k = 12 (annual)
+    part      = (growth this year - weighted mean) / weighted standard deviation, both taken over the same
+                calendar month in every year of the series up to and including this one
+    indicator = 0.4 * quarterly part + 0.6 * annual part
+
+    FAO reads 0.5 to under 1 as moderately high and 1 or more as abnormally high. None when the series has no
+    price in a month the latest growth needs, fewer than IFPA_MIN_YEARS years of either growth rate for this
+    calendar month, or no spread in them. Three choices are Headwind's, because FAO's documents leave them open or
+    the data forces them: the year weights are 1, 2, ... n (FAO says "increasing time weights" and gives none);
+    prices are nominal (FAO deflates them, and allows nominal prices); the volatility deflator of FAO's 2015
+    paper, which the metadata sheet does not carry, is not applied."""
+    year, month = int(period[:4]), period[5:7]
+    years = sorted({int(p[:4]) for p in monthly if p[5:7] == month and int(p[:4]) <= year})
+    parts = {}
+    for name, k in (("quarterly", 3), ("annual", 12)):
+        rates = {}
+        for y in years:
+            p = f"{y:04d}-{month}"
+            now, then = monthly.get(p), monthly.get(_months_back(p, k))
+            if now and then and now > 0 and then > 0:
+                rates[y] = (now / then) ** (1.0 / k) - 1.0
+        if year not in rates or len(rates) < IFPA_MIN_YEARS:
+            return None
+        mean, sd = weighted_mean_sd([rates[y] for y in sorted(rates)])
+        if sd < 1e-9:
+            return None
+        parts[name] = (rates[year] - mean) / sd
+    value = IFPA_GAMMA * parts["quarterly"] + (1.0 - IFPA_GAMMA) * parts["annual"]
+    return {"ifpa": value, "quarterly": parts["quarterly"], "annual": parts["annual"]}
+
+
 def measure(points: list[tuple[str, float]], horizon: int, window: int, floor_pct: float) -> dict | None:
     """Latest change, its robust z-score against the rolling baseline, and whether it counts as an anomaly."""
     if len(points) <= horizon:
