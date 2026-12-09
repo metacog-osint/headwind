@@ -34,6 +34,7 @@ WFP_HORIZON, WFP_WINDOW, WFP_FLOOR = 3, 60, 10.0       # three months against fi
 WFP_MIN_SERIES = 5
 RUN_COUNTS = "level"    # what rise_run counts since headwind-1.11: months the price level rose (a kept reading says so)
 WFP_STALE_MONTHS = 4
+IFPA_METHOD = "fao-sdg-2c1"   # a kept reading without fao_ifpa is from before the indicator: read its file again
 # WFP's files also carry exchange rates by market ("Exchange rate" or "Exchange rate (unofficial)", local currency
 # per US dollar). They are read on their own (measure_wfp_fx), never as a food price: one month against five years,
 # at least 5%, from one market up (Lebanon's file has only Beirut).
@@ -218,6 +219,22 @@ def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, 
     return period, med, n, up_share, sc
 
 
+def ifpa_summary(monthly: dict, period: str, min_series: int = WFP_MIN_SERIES) -> dict | None:
+    """FAO's price-anomaly indicator (stats.ifpa) on every series priced in `period`, summed up the way FAO sums
+    its own: as shares in each class, never as one averaged value. None when fewer than `min_series` series have
+    the five years the indicator needs. It stands beside the range test and never sets `anomaly`."""
+    got = [stats.ifpa(m, period) for m in monthly.values() if period in m]
+    vals = [g["ifpa"] for g in got if g]
+    if len(vals) < min_series:
+        return None
+    n = len(vals)
+    return {
+        "method": IFPA_METHOD, "series": n, "median": round(statistics.median(vals), 2),
+        "share_high": round(sum(1 for v in vals if v >= stats.IFPA_HIGH) / n, 2),
+        "share_moderate": round(sum(1 for v in vals if stats.IFPA_MODERATE <= v < stats.IFPA_HIGH) / n, 2),
+    }
+
+
 def measure_wfp(csv_text: str, today_period: str) -> dict | None:
     """One country's food reading from its WFP price file, or None when it holds too few series. Exchange-rate
     rows are left out (since headwind-1.6); measure_wfp_fx reads them."""
@@ -238,6 +255,7 @@ def measure_wfp(csv_text: str, today_period: str) -> dict | None:
         "months_old": months_old, "stale": stale,
         "rules": sc.get("rules", []), "rise_run": sc.get("rise_run"), "rank_share_above": sc.get("rank_share_above"),
         "run_counts": RUN_COUNTS,
+        "fao_ifpa": ifpa_summary(monthly, period),
         "anomaly": bool(sc["anomaly"] and not stale),
     }
 

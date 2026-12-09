@@ -374,6 +374,55 @@ class TestParsers(unittest.TestCase):
         w = food.measure_wfp(wfp(flat[:39] + [160.0 * 0.99 ** k for k in range(9)]), "2024-01")
         self.assertEqual((w["rise_run"], "run" in w["rules"]), (0, False))
 
+    def test_fao_price_anomaly_indicator(self):
+        # Weights 1..n and FAO's standard deviation, by hand: mean (1*1 + 2*2 + 3*6) / 6 = 23/6; squared distances
+        # weighted (1*(17/6)^2 + 2*(11/6)^2 + 3*(13/6)^2) / ((2/3) * 6).
+        mean, sd = stats.weighted_mean_sd([1.0, 2.0, 6.0])
+        self.assertAlmostEqual(mean, 23 / 6)
+        self.assertAlmostEqual(sd, ((289 + 242 + 507) / 36 / 4) ** 0.5)
+
+        # One series, eight Januaries. Each earlier year: +1.0% or +1.1% a month over the last quarter, and a
+        # year-on-year rise of 10 to 12%. A last year like the others scores near zero; a jump scores well above 1.
+        def series(last_quarter, last_year):
+            s, level = {}, 100.0
+            for y in range(2019, 2027):
+                top = level * (1.10 + 0.01 * (y % 3)) if y < 2026 else level * last_year
+                rate = 1.01 + 0.001 * (y % 2) if y < 2026 else last_quarter
+                s[f"{y - 1}-10"] = top / rate ** 3
+                s[f"{y}-01"] = level = top
+            return s
+
+        calm = stats.ifpa(series(1.0105, 1.11), "2026-01")
+        jump = stats.ifpa(series(1.10, 1.60), "2026-01")
+        self.assertLess(abs(calm["ifpa"]), stats.IFPA_MODERATE)
+        self.assertGreater(jump["ifpa"], stats.IFPA_HIGH)
+        self.assertAlmostEqual(jump["ifpa"], 0.4 * jump["quarterly"] + 0.6 * jump["annual"])
+        # The quarterly part alone, by hand: seven earlier Januaries, then +10% a month.
+        rates = [0.01 + 0.001 * (y % 2) for y in range(2019, 2026)] + [0.10]
+        m, d = stats.weighted_mean_sd(rates)
+        self.assertAlmostEqual(jump["quarterly"], (0.10 - m) / d, places=6)
+        # Too short a history, a month the growth needs missing, or no spread at all: no value.
+        short = {k: v for k, v in series(1.10, 1.60).items() if k >= "2022-10"}
+        self.assertIsNone(stats.ifpa(short, "2026-01"))
+        gap = series(1.10, 1.60)
+        del gap["2025-10"]
+        self.assertIsNone(stats.ifpa(gap, "2026-01"))
+        self.assertIsNone(stats.ifpa({f"{y}-{m:02d}": 50.0 for y in range(2015, 2027) for m in (1, 10)}, "2026-01"))
+
+        # A country: shares of its series in FAO's classes and the median; too few series gives nothing.
+        monthly = {i: series(1.10, 1.60) for i in range(4)}
+        monthly.update({i: series(1.0105, 1.11) for i in range(4, 10)})
+        got = food.ifpa_summary(monthly, "2026-01")
+        self.assertEqual((got["series"], got["share_high"], got["share_moderate"], got["method"]),
+                         (10, 0.4, 0.0, "fao-sdg-2c1"))
+        self.assertLess(abs(got["median"]), 0.5)
+        self.assertIsNone(food.ifpa_summary({i: series(1.10, 1.60) for i in range(4)}, "2026-01"))
+        # Sudan's real file: the reading carries the summary, and the rule that lists it is unchanged.
+        m = food.measure_wfp(text("wfp_sdn.csv"), "2026-11")
+        f = m["fao_ifpa"]
+        self.assertTrue(f is None or (f["series"] >= 5 and 0.0 <= f["share_high"] + f["share_moderate"] <= 1.0))
+        self.assertEqual((m["rules"], m["anomaly"]), (["run"], True))
+
     def test_wfp_market_exchange_rate(self):
         # Sudan's file has Khartoum's unofficial rate; it is read on its own and kept out of the food median.
         fx = food.measure_wfp_fx(text("wfp_sdn.csv"), "2026-11")

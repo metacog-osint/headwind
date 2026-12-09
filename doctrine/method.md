@@ -72,6 +72,26 @@ month without enough series starts the count over (`stats.rise_runs`, `food._lev
 change grew, so a steady rise of 3% a month counted as no run and a fall that slowed counted as one. `rise_run`
 values and "N rises in a row" published before 9 Dec 2026 are that older count.
 
+**FAO's price-anomaly indicator beside the range test (`headwind-1.12`, 9 Dec 2026).** Each local-food reading
+also carries `fao_ifpa`: FAO's Indicator of Food Price Anomalies, the method of SDG indicator 2.c.1, worked out on
+every WFP market-and-commodity series priced in the reading's month (`stats.ifpa`, `food.ifpa_summary`). For one
+series: the compound monthly growth rate over three months and over twelve months; each is compared with its
+weighted mean and weighted standard deviation over the same calendar month in every year of the series, this year
+included; the indicator is 0.4 times the quarterly figure plus 0.6 times the annual one. FAO reads 0.5 to under 1
+as moderately high and 1 or more as abnormally high. A series needs five years of both growth rates for that
+calendar month, and a country needs five such series. Headwind publishes the share of a country's series in each
+of FAO's two high classes and the median, the way FAO reports shares of countries, never one averaged value.
+It is context: it never sets `anomaly`, because FAO's line of one standard deviation is met far more often than
+Headwind's rules are and the two answer different questions (is this month high for the season, against has the
+country's whole basket moved outside its own range). Where Headwind's calculation departs from FAO's documents:
+the year weights are 1, 2, ... n, since FAO says only "increasing time weights"; prices are nominal, where FAO
+deflates them and notes that nominal prices can be used; the volatility deflator in FAO's 2015 paper, absent
+from the SDG metadata sheet, is not applied; WFP's series are not the series in FAO's FPMA tool. So these are
+not FAO's published values and will differ from them. Sources: UN Statistics Division, SDG indicator metadata
+2.c.1 (FAO, updated 29 July 2024), https://unstats.un.org/sdgs/metadata/files/Metadata-02-0C-01.pdf ; Baquedano,
+F. G., "Developing a price warning indicator as an early warning tool: a compound growth approach", FAO, 2015,
+https://www.fao.org/fileadmin/user_upload/foodprice/docs/resources/a-i7550e.pdf .
+
 Every item scored by an anomaly rule carries `flag_rate`: the share of the baseline's own changes that
 the same rule would have flagged. It says how often that series trips the rule in ordinary times. A list
 change carries the flag rate of its highest-scoring designation batch. Rules, public-inspection filings and
