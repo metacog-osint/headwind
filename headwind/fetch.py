@@ -7,6 +7,7 @@ to data/raw/index.jsonl, so a later reader can tell which bytes a number came fr
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -35,19 +36,66 @@ def _retryable(exc: Exception) -> bool:
     return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))
 
 
+class LaneTimeout(BaseException):
+    """The lane under way ran past its time limit (time_limit). Not an Exception on purpose: the lanes catch
+    Exception around single documents, countries and lists so one failure does not lose the rest, and a lane that is
+    out of time must stop as a whole and keep its last good copy, not go on to the next document."""
+
+
+_deadline: float | None = None      # time.monotonic() by which the lane under way must be done; None for no limit
+CHUNK = 1 << 16
+
+
+@contextlib.contextmanager
+def time_limit(seconds: float | None):
+    """Every fetch inside the block must be over within `seconds` of its start, all of them together. A socket
+    timeout limits each wait for bytes, not a download: a server that sends a little every few seconds can hold
+    urlopen().read() for as long as it likes (two runs on 5 Dec 2026 sat in collection until the job was cancelled).
+    So the reply is read in pieces and the clock is checked between them."""
+    global _deadline
+    before = _deadline
+    _deadline = None if seconds is None else time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        _deadline = before
+
+
+def time_left() -> float | None:
+    """Seconds left for the lane under way (None when no limit is set); LaneTimeout once there are none."""
+    if _deadline is None:
+        return None
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise LaneTimeout("the lane ran past its time limit")
+    return left
+
+
+def _read(req, timeout: float) -> bytes:
+    left = time_left()
+    with urllib.request.urlopen(req, timeout=timeout if left is None else max(1.0, min(timeout, left))) as resp:
+        parts = []
+        while True:
+            part = resp.read(CHUNK)
+            if not part:
+                return b"".join(parts)
+            parts.append(part)
+            time_left()
+
+
 def get(url: str, timeout: int = 60, wait: float = RETRY_WAIT) -> bytes:
     """Fetch a URL, trying once more after a short wait when the failure looks passing (EIA timed out on
-    13 and 14 Nov 2026 and answered on the next try)."""
+    13 and 14 Nov 2026 and answered on the next try). Inside time_limit the whole of it, the retry included,
+    ends with LaneTimeout when the lane's time is up."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read()
+        return _read(req, timeout)
     except Exception as exc:  # noqa: BLE001
         if not _retryable(exc):
             raise
-    time.sleep(wait)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    left = time_left()
+    time.sleep(wait if left is None else min(wait, left))
+    return _read(req, timeout)
 
 
 def fetch(source_id: str, url: str, raw_dir: Path | None, ext: str, timeout: int = 60, getter=None,
@@ -58,6 +106,7 @@ def fetch(source_id: str, url: str, raw_dir: Path | None, ext: str, timeout: int
     the bytes as fetched. For a source whose replies carry values that change on every request (rawstore.RULES),
     the raw copy is the reply with those values taken out, named <sha12 of the stored bytes>.stable.<ext>, and the
     index line adds `stored` (its path under raw_dir) and `rebuild` (the values, to rebuild the reply exactly)."""
+    time_left()     # a lane out of time starts no further fetch, whoever does the fetching
     body = (getter or get)(url, timeout)
     sha = hashlib.sha256(body).hexdigest()
     rec = {"source_id": source_id, "url": url, "sha256": sha, "bytes": len(body), "fetched_at": now_utc()}

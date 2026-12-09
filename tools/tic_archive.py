@@ -128,14 +128,31 @@ class GhStore:
             raise ArchiveError(f"gh {args[0]} {args[1] if len(args) > 1 else ''} failed: {r.stderr.strip()[:400]}")
         return r.stdout
 
+    LIST_TRIES = 3
+    LIST_WAIT = 5       # seconds before the second try, twice that before the third
+
+    def _list(self, args: list[str]) -> str:
+        """A read of the API, asked again when it fails. GitHub now and then answers a listing with HTTP 502 or
+        504 with nothing wrong on either side (two runs on 5 Dec 2026 went red on one, after a good deploy); a
+        listing changes nothing, so asking again is safe. A 404 is an answer and is not asked again."""
+        for attempt in range(1, self.LIST_TRIES + 1):
+            try:
+                return self.run(args)
+            except ArchiveError as e:
+                if attempt == self.LIST_TRIES or "HTTP 404" in str(e):
+                    raise
+                log(f"a listing failed (try {attempt} of {self.LIST_TRIES}); asking again")
+                time.sleep(self.LIST_WAIT * attempt)
+        raise AssertionError("unreachable")
+
     def tags(self, prefix: str) -> list[str]:
-        out = self.run(["api", "--paginate", f"repos/{self.repo}/releases?per_page=100", "--jq", ".[].tag_name"])
+        out = self._list(["api", "--paginate", f"repos/{self.repo}/releases?per_page=100", "--jq", ".[].tag_name"])
         return sorted(t for t in out.split() if t.startswith(prefix))
 
     def assets(self, tag: str) -> dict[str, int]:
-        rid = self.run(["api", f"repos/{self.repo}/releases/tags/{tag}", "--jq", ".id"]).strip()
-        out = self.run(["api", "--paginate", f"repos/{self.repo}/releases/{rid}/assets?per_page=100",
-                        "--jq", '.[] | "\\(.size) \\(.name)"'])
+        rid = self._list(["api", f"repos/{self.repo}/releases/tags/{tag}", "--jq", ".id"]).strip()
+        out = self._list(["api", "--paginate", f"repos/{self.repo}/releases/{rid}/assets?per_page=100",
+                          "--jq", '.[] | "\\(.size) \\(.name)"'])
         found = {}
         for line in out.splitlines():
             if line.strip():

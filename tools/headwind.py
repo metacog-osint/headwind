@@ -12,6 +12,7 @@ checked against the USGS checksums, and marks it read_from.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import sys
@@ -209,11 +210,11 @@ def _lane_wfp(raw_dir, prev, getter):
         cached = old.get(cc)
         # A record kept from before headwind-1.6 has no market_fx, one from before the month-by-month split
         # test (15 Nov 2026) has no split_months, and one from before headwind-1.10 has no rank and run rules
-        # (Sudan's file, unchanged on HDX since 15 Nov, kept its old reading on the live feed until 18 Nov): read
-        # the file again once.
+        # (Sudan's file, unchanged on HDX since 15 Nov, kept its old reading on the live feed until 18 Nov); one
+        # from before headwind-1.11 counted its run over the changes, not the price level: read the file again once.
         fresh_fx = "market_fx" in cached and (not cached["market_fx"] or "split_months" in cached["market_fx"]) \
             if cached else False
-        fresh_rules = bool(cached) and "rules" in cached
+        fresh_rules = bool(cached) and "rules" in cached and cached.get("run_counts") == food.RUN_COUNTS
         if cached and cached.get("hdx_last_modified") == res["last_modified"] and fresh_fx and fresh_rules:
             m = {k: cached[k] for k in cached if k not in ("country", "iso3", "dataset", "hdx_last_modified")}
             for part in (m, m.get("market_fx")):
@@ -360,6 +361,17 @@ def _read_list(list_id, raw_dir, getter):
 LISTING_DATE_LISTS = ("eu-fsf", "uk-sanctions", "canada-sema", "japan-mof")
 
 
+def _rebaseline_lists() -> set[str]:
+    """List ids named in HEADWIND_REBASELINE (commas or spaces): each takes this run's reading as its new baseline,
+    with no change reported against the one before. For a list sanctions.check_turnover holds, once someone has
+    looked: the publisher changed its ids or its file for good, or the change is real."""
+    named = set(os.environ.get("HEADWIND_REBASELINE", "").replace(",", " ").split())
+    unknown = named - set(sanctions.LISTS)
+    if unknown:
+        raise ValueError(f"HEADWIND_REBASELINE names no such list: {', '.join(sorted(unknown))}")
+    return named
+
+
 def _lane_sanctions(raw_dir, prev, getter):
     """Compare each list with the index kept from the last run. A list's first reading only sets its baseline.
 
@@ -370,19 +382,30 @@ def _lane_sanctions(raw_dir, prev, getter):
     prev_status = {l["id"]: l for l in (prev.get("sanctions_lists") or [])}
     now = fetch.now_utc()
     new_state, deltas, lists, recs, errors = {}, [], [], [], []
+    rebaseline = _rebaseline_lists()
+
+    def held(list_id, old, exc):
+        """The list keeps the reading before, and its row shows why."""
+        errors.append(f"{list_id}: {exc}")
+        if old:
+            new_state[list_id] = old
+        if list_id in prev_status:
+            lists.append({**prev_status[list_id], "error": str(exc)[:300], "failed_at": now})
+
     for list_id in sanctions.LISTS:
-        old = state.get(list_id) or {}
+        old = kept = state.get(list_id) or {}
         try:
             index, source_generated, rec, dates = _read_list(list_id, raw_dir, getter)
             sanctions.check_size(list_id, index, old.get("index"))
         except Exception as exc:  # noqa: BLE001 - one list's failure is reported on that list
-            errors.append(f"{list_id}: {exc}")
-            if old:
-                new_state[list_id] = old
-            if list_id in prev_status:
-                lists.append({**prev_status[list_id], "error": str(exc)[:300], "failed_at": now})
+            held(list_id, kept, exc)
             continue
         recs.append(rec)
+        if list_id in rebaseline and old.get("index"):
+            # Released by hand: this reading is the list's new baseline and nothing is reported against the old one.
+            print(f"  sanctions: {list_id}: new baseline set by hand (HEADWIND_REBASELINE); the change from the "
+                  f"reading before is not reported", file=sys.stderr)
+            old = {k: v for k, v in old.items() if k not in ("index", "baseline_set_at")}
         last_change = old.get("last_change_at")
         history = old.get("added_history") or []
         form = sanctions.VESSEL_FORMAT.get(list_id, 1)
@@ -403,6 +426,11 @@ def _lane_sanctions(raw_dir, prev, getter):
                       f"not named, and names are not compared this run", file=sys.stderr)
             d = sanctions.delta(list_id, old["index"], index, now, old.get("checked_at"), compare_vessels=same_form,
                                 dates=dates, added_history=history, compare_names=same_names)
+            try:
+                sanctions.check_turnover(list_id, old["index"], index, d)
+            except ValueError as exc:
+                held(list_id, kept, exc)
+                continue
             if d and renumbered:
                 d["renumbered"] = len(renumbered)
             if d:
@@ -803,7 +831,21 @@ def finish_snapshot(snap: dict, today: date) -> dict:
     return snap
 
 
-def collect(root: Path = ROOT, getter=None, only: list[str] | None = None) -> dict:
+# Wall-clock limits on a collection (seconds). A whole collection takes two to seven minutes; on 5 Dec 2026 two runs
+# sat in one for fifteen, until the job was cancelled, and lost the run. A lane past LANE_LIMIT, or started after
+# COLLECT_LIMIT is used up, fails like any other failed lane: it keeps its last good copy and says so. Measured on
+# 9 Dec 2026 from no state, the slowest case (every court page and register issue read): 475 s in all; sanctions
+# 123 s, public inspection 160 s, UK Supreme Court 103 s, no other lane over 25 s.
+LANE_LIMIT = 300
+LANE_LIMITS = {"sanctions": 420}        # eight lists, one of them a 129 MB file
+COLLECT_LIMIT = 720
+
+
+def collect(root: Path = ROOT, getter=None, only: list[str] | None = None, progress=None) -> dict:
+    """`progress`, when given, is called with one line as each lane starts and ends (the CLI prints them at once,
+    so a run that stops in the middle shows which lane it was in)."""
+    say = progress or (lambda line: None)
+    started = time.monotonic()
     data_dir = root / "data"
     raw_dir = data_dir / "raw"
     snap_path = data_dir / "snapshot.json"
@@ -820,8 +862,12 @@ def collect(root: Path = ROOT, getter=None, only: list[str] | None = None) -> di
                 snap[k] = prev.get(k, EMPTY[k])
             snap["lanes"][lane] = {**prev_lane, "from_previous": True} if prev_lane else {"status": "not run"}
             continue
+        lane_started = time.monotonic()
+        limit = min(LANE_LIMITS.get(lane, LANE_LIMIT), COLLECT_LIMIT - (lane_started - started))
+        say(f"{lane}: started")
         try:
-            result, recs = fn(raw_dir, prev, getter)
+            with fetch.time_limit(limit):
+                result, recs = fn(raw_dir, prev, getter)
             sizes = health.sizes(lane, result)
             fails, warns = health.drift(lane, sizes, drift_history)
             if fails:
@@ -832,13 +878,16 @@ def collect(root: Path = ROOT, getter=None, only: list[str] | None = None) -> di
             snap.update(result)
             snap["lanes"][lane] = {"status": "ok", "fetched_at": now, "from_previous": False,
                                    "fetches": [{k: r[k] for k in ("url", "sha256", "bytes")} for r in recs]}
-        except Exception as exc:
+        except (Exception, fetch.LaneTimeout) as exc:
             had = bool(prev_lane.get("fetched_at"))
             for k in fields:
                 snap[k] = prev.get(k, EMPTY[k]) if had else EMPTY[k]
+            if isinstance(exc, fetch.LaneTimeout):
+                exc = TimeoutError(f"not finished within its time limit ({max(0, round(limit))} s)")
             snap["lanes"][lane] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:300],
                                    "failed_at": now, "from_previous": had,
                                    "fetched_at": prev_lane.get("fetched_at")}
+        say(f"{lane}: {snap['lanes'][lane]['status']} after {time.monotonic() - lane_started:.1f} s")
     snap["drift_history"] = drift_history
     snap["drift_warnings"] = drift_warnings
     finish_snapshot(snap, datetime.now(timezone.utc).date())
@@ -1023,7 +1072,11 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "collect":
-        snap = collect(only=args.only)
+        # If the collection is still going two minutes after its own limit, say where every thread stands, so a
+        # hang outside a fetch (a parse that never ends) is named in the log before the job is cancelled.
+        faulthandler.dump_traceback_later(COLLECT_LIMIT + 120, exit=False)
+        snap = collect(only=args.only, progress=lambda line: print("  " + line, file=sys.stderr, flush=True))
+        faulthandler.cancel_dump_traceback_later()
         for lane, st in snap["lanes"].items():
             extra = f" ({st.get('error')})" if st.get("status") == "failed" else ""
             print(f"  {lane:9s} {st.get('status')}{' [last good copy]' if st.get('from_previous') else ''}{extra}")
@@ -1033,6 +1086,9 @@ def main(argv=None) -> int:
                 print(f"::warning::{key}: {w}" if gh else f"  warning {key}: {w}")
             if h["state"] in ("late", "stale"):
                 line = f"{key}: data of {h.get('data_as_of')} is {h['state']}"
+                print(f"::warning::{line}" if gh else f"  warning {line}")
+            if h["state"] == "failing":     # not read, or read and held: the page shows the last good copy
+                line = f"{key}: not read on this run ({str(h.get('error') or 'no reason kept')[:200]})"
                 print(f"::warning::{line}" if gh else f"  warning {line}")
         print("  health: " + ", ".join(f"{n} {s}" for s, n in health.summary(snap.get("health") or {}).items()))
         anomalies = sum(1 for k in ("fx", "fx_official", "market_fx", "energy", "fao", "pinksheet", "local_food", "sanctions",

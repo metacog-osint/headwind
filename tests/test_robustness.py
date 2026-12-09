@@ -239,6 +239,84 @@ class TestUkShips(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestListHeldOnFileChange(unittest.TestCase):
+    """A publisher that issues its ids anew or renames a field does not turn into a list change: the size checks
+    pass on such a file, every entry would read as removed and added, or as changed to "unknown" or "none stated",
+    and the false reading would become the baseline."""
+
+    AT = "2026-12-09T00:00:00Z"
+
+    def _uk(self, edit=lambda s: s):
+        return sanctions.parse_uk_xml(edit((FIX / "uk_sanctions.xml").read_text(encoding="utf-8")).encode("utf-8"))[1]
+
+    def test_new_ids_or_a_renamed_field_hold_the_list(self):
+        old = self._uk()
+        cases = {
+            "every id issued anew": lambda s: s.replace("<UniqueID>", "<UniqueID>X"),
+            "the regime field renamed": lambda s: s.replace("RegimeName>", "Regime>"),
+            "the type field renamed": lambda s: s.replace("IndividualEntityShip>", "EntityType>"),
+        }
+        for what, edit in cases.items():
+            new = self._uk(edit)
+            self.assertEqual(len(new), len(old), what)                      # the size checks see nothing
+            sanctions.check_size("uk-sanctions", new, old)
+            d = sanctions.delta("uk-sanctions", old, new, self.AT, None)
+            with self.assertRaises(ValueError, msg=what) as held:
+                sanctions.check_turnover("uk-sanctions", old, new, d)
+            self.assertIn("held as a change in the file", str(held.exception))
+
+    def test_an_ordinary_change_is_not_held(self):
+        old = self._uk()
+        sanctions.check_turnover("uk-sanctions", old, old, None)                # nothing changed
+        new = dict(list(old.items())[1:])                                       # one entry of nine removed
+        d = sanctions.delta("uk-sanctions", old, new, self.AT, None)
+        sanctions.check_turnover("uk-sanctions", old, new, d)
+        self.assertEqual(d["removed"], 1)
+        sanctions.check_turnover("uk-sanctions", {}, old, None)                 # a first reading has nothing to turn over
+
+    def test_entries_losing_their_type_hold_the_list_below_the_turnover_limit(self):
+        old = {str(i): ["entity", ["Russia"]] for i in range(100)}
+        new = {k: (["unknown", v[1]] if int(k) < 10 else v) for k, v in old.items()}    # a new type word, 10 entries
+        d = sanctions.delta("ofac-sdn", old, new, self.AT, None)
+        self.assertLess(d["changed"], len(old) * sanctions.TURNOVER_LIMIT)
+        with self.assertRaises(ValueError) as held:
+            sanctions.check_turnover("ofac-sdn", old, new, d)
+        self.assertIn("no type", str(held.exception))
+
+    def test_the_lane_keeps_the_reading_before_and_a_release_by_hand_sets_a_new_baseline(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            raw = tmp / "data" / "raw"
+            state = tmp / "data" / "state" / "sanctions_index.json"
+            state.parent.mkdir(parents=True)
+            before = {"X" + k: v for k, v in self._uk().items()}             # the reading before, under other ids
+            kept = {"uk-sanctions": {"checked_at": "2026-12-08T00:00:00Z", "baseline_set_at": "2026-11-14T00:00:00Z",
+                                     "vessel_format": sanctions.VESSEL_FORMAT["uk-sanctions"], "index": before}}
+            state.write_text(json.dumps(kept), encoding="utf-8")
+            prev = {"sanctions_lists": [{"id": "uk-sanctions", "total": len(before)}]}
+            out, _ = headwind_cli._lane_sanctions(raw, prev, fake_getter)
+            self.assertEqual([d for d in out["sanctions"] if d["list"] == "uk-sanctions"], [])
+            row = next(l for l in out["sanctions_lists"] if l["id"] == "uk-sanctions")
+            self.assertIn("held as a change in the file", row["error"])
+            now = json.loads(state.read_text(encoding="utf-8"))["uk-sanctions"]
+            self.assertEqual((now["index"].keys(), now["checked_at"]), (before.keys(), "2026-12-08T00:00:00Z"))
+            self.assertIn("ofac-sdn", json.loads(state.read_text(encoding="utf-8")))     # the other lists were read
+            state.write_text(json.dumps(kept), encoding="utf-8")
+            with mock.patch.dict("os.environ", {"HEADWIND_REBASELINE": "uk-sanctions"}):
+                out, _ = headwind_cli._lane_sanctions(raw, prev, fake_getter)
+            self.assertEqual([d for d in out["sanctions"] if d["list"] == "uk-sanctions"], [])
+            row = next(l for l in out["sanctions_lists"] if l["id"] == "uk-sanctions")
+            self.assertNotIn("error", row)
+            now = json.loads(state.read_text(encoding="utf-8"))["uk-sanctions"]
+            self.assertEqual(now["index"].keys(), self._uk().keys())
+            self.assertNotEqual(now["baseline_set_at"], "2026-11-14T00:00:00Z")
+            with mock.patch.dict("os.environ", {"HEADWIND_REBASELINE": "uk-sanction"}):
+                with self.assertRaises(ValueError):                           # a misspelt list is an error, not a no-op
+                    headwind_cli._lane_sanctions(raw, prev, fake_getter)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class TestRetry(unittest.TestCase):
     def test_a_timeout_is_tried_once_more_and_a_refusal_is_not(self):
         class Resp:
@@ -248,8 +326,9 @@ class TestRetry(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-            def read(self):
-                return b"ok"
+            def read(self, n=-1):        # the reply is read in pieces: one piece, then the end
+                self.sent = getattr(self, "sent", 0) + 1
+                return b"ok" if self.sent == 1 else b""
         calls = []
 
         def flaky(req, timeout):
@@ -302,9 +381,109 @@ class TestWfpCache(unittest.TestCase):
     def test_a_current_reading_is_kept(self):
         kept = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,
                 "z": 0.1, "baseline_n": 60, "flag_rate": 0.0, "months_old": 1, "stale": False, "anomaly": False,
-                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "market_fx": None}
+                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "market_fx": None}
         got, fetched = self._run(kept)
         self.assertEqual((fetched, got["median_change_pct"]), ([], 1.0))
+
+    def test_a_reading_whose_run_was_counted_over_the_changes_is_read_again(self):
+        old = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,
+               "z": 0.1, "baseline_n": 60, "flag_rate": 0.0, "months_old": 1, "stale": False, "anomaly": True,
+               "rules": ["run"], "rise_run": 7, "rank_share_above": 0.5, "market_fx": None}
+        got, fetched = self._run(old)
+        self.assertEqual((len(fetched), got["run_counts"]), (1, "level"))
+
+    def test_a_lane_out_of_time_does_not_go_on_to_the_next_country(self):
+        def out_of_time(url, timeout):
+            if "wfp_food_prices_sdn" in url:
+                raise fetch.LaneTimeout("the lane ran past its time limit")
+            return fake_getter(url, timeout)
+        with mock.patch.object(headwind_cli, "_watched", lambda: {"SD": "SDN"}):
+            with self.assertRaises(fetch.LaneTimeout):       # not "fetch failed" on one country and an ok lane
+                headwind_cli._lane_wfp(None, {}, out_of_time)
+
+
+class TestLaneTimeLimit(unittest.TestCase):
+    """A collection cannot sit in one download until the job is cancelled (5 Dec 2026, two runs lost): each lane
+    has a wall-clock limit, a lane past it fails and keeps its last good copy, and every lane's start and end are
+    reported as they happen."""
+
+    class Drip:
+        """A reply that sends ten bytes every 30 seconds, for as long as it is read: no single wait times out."""
+
+        def __init__(self, clock, pieces=1000):
+            self.clock, self.left = clock, pieces
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            if not self.left:
+                return b""
+            self.left -= 1
+            self.clock[0] += 30
+            return b"0123456789"
+
+    def test_a_download_that_drips_ends_at_the_lanes_limit(self):
+        clock, calls = [1000.0], []
+
+        def urlopen(req, timeout=None):
+            calls.append(timeout)
+            return self.Drip(clock)
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch("time.monotonic", lambda: clock[0]):
+            with fetch.time_limit(100):
+                with self.assertRaises(fetch.LaneTimeout):
+                    fetch.get("https://example.test/slow", wait=0)
+            self.assertEqual(len(calls), 1)                  # out of time is not a passing failure: no second try
+            self.assertLessEqual(clock[0] - 1000.0, 130)     # one piece past the limit at most
+            self.assertIsNone(fetch.time_left())             # the limit ends with its block
+
+    def test_a_whole_reply_is_returned_in_one_piece_and_no_fetch_starts_after_the_limit(self):
+        clock, asked = [0.0], []
+        with mock.patch("urllib.request.urlopen", lambda req, timeout=None: self.Drip(clock, pieces=3)), \
+                mock.patch("time.monotonic", lambda: clock[0]):
+            with fetch.time_limit(300):
+                self.assertEqual(fetch.get("https://example.test/x", wait=0), b"0123456789" * 3)
+            self.assertEqual(fetch.get("https://example.test/x", wait=0), b"0123456789" * 3)   # no limit set
+            with fetch.time_limit(0):
+                with self.assertRaises(fetch.LaneTimeout):
+                    fetch.fetch("s", "https://example.test/x", None, "txt",
+                                getter=lambda url, timeout: asked.append(url) or b"")
+        self.assertEqual(asked, [])
+
+    def test_a_lane_past_its_limit_fails_alone_and_keeps_its_last_good_copy(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(ROOT / "doctrine", tmp / "doctrine")
+            (tmp / "config").mkdir()
+            shutil.copy(ROOT / "config" / "wfp_countries.json", tmp / "config" / "wfp_countries.json")
+            first = headwind_cli.collect(tmp, getter=fake_getter, only=["fx", "fao"])
+            self.assertTrue(first["fx"])
+
+            def fx_out_of_time(raw_dir, prev, getter):
+                with self.assertRaises(fetch.LaneTimeout):   # what the lane's next fetch does once its time is up
+                    with fetch.time_limit(0):
+                        fetch.fetch("ecb-eurofxref", "https://example.test/x", None, "xml", getter=getter)
+                raise fetch.LaneTimeout("the lane ran past its time limit")
+            said = []
+            with mock.patch.dict(headwind_cli.LANES, {"fx": fx_out_of_time}):
+                again = headwind_cli.collect(tmp, getter=fake_getter, only=["fx", "fao"], progress=said.append)
+            lane = again["lanes"]["fx"]
+            self.assertEqual((lane["status"], lane["from_previous"]), ("failed", True))
+            self.assertIn("time limit", lane["error"])
+            self.assertEqual(again["fx"], first["fx"])                       # the last good copy, not an empty lane
+            self.assertEqual(again["lanes"]["fao"]["status"], "ok")          # the lanes after it still run
+            self.assertEqual(said[0], "fx: started")
+            self.assertRegex(said[1], r"^fx: failed after \d+\.\d s$")
+            self.assertRegex(said[-1], r"^fao: ok after \d+\.\d s$")
+            with mock.patch.object(headwind_cli, "COLLECT_LIMIT", 0):        # the whole collection's time is used up
+                late = headwind_cli.collect(tmp, getter=fake_getter, only=["fx", "fao"])
+            self.assertEqual([late["lanes"][k]["status"] for k in ("fx", "fao")], ["failed", "failed"])
+            self.assertEqual(late["fx"], first["fx"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class TestKitCopy(unittest.TestCase):
