@@ -7,6 +7,13 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  // An address taken from a source's own data (a feed, a court's page, a register) becomes a link only when it is
+  // http or https. esc() makes it safe inside the attribute, not as an address: "javascript:..." has no character
+  // esc() changes.
+  function href(u) {
+    u = String(u === null || u === undefined ? "" : u).trim();
+    return /^https?:\/\//i.test(u) ? esc(u) : "#";
+  }
   function pct(v) { return (v > 0 ? "+" : "") + Number(v).toFixed(1) + "%"; }
   function zText(v) { return v === null || v === undefined ? "no baseline" : (v > 0 ? "+" : "") + Number(v).toFixed(2); }
   // A local-food reading is flagged by z, or by the food lane's own rank rule (above the 95th percentile of its past
@@ -178,7 +185,7 @@
       }
       return '<div class="row"><div class="row-title"><span>' + esc(eventLabel(eventStem(e)) + ": " + g.length + " notices") + '</span><span class="badge">' + esc(e.date) + "</span></div>" +
         '<details class="small"><summary>Show the ' + g.length + " notices</summary>" + g.map(function (x) {
-          return '<div><a href="' + esc((x.source || {}).url || "") + '" rel="noopener">' + esc(x.title) + "</a></div>";
+          return '<div><a href="' + href((x.source || {}).url || "") + '" rel="noopener">' + esc(x.title) + "</a></div>";
         }).join("") + "</details></div>";
     }).join("") || '<p class="small muted">No dates collected.</p>';
 
@@ -186,7 +193,7 @@
     document.getElementById("sanction-lists").innerHTML = lists.map(function (l) {
       var types = Object.keys(l.by_type || {}).map(function (k) { return k + " " + Number(l.by_type[k]).toLocaleString(); }).join(", ");
       var note = l.error ? " Not read on the last run (" + when(l.failed_at) + "): " + l.error + ". These figures are from the reading before." : "";
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(l.url) + '" rel="noopener">' + esc(l.name) + '</a></span><span class="badge">' + esc(Number(l.total).toLocaleString()) + ' entries</span></div><div class="small muted">' +
+      return '<div class="row"><div class="row-title"><span><a href="' + href(l.url) + '" rel="noopener">' + esc(l.name) + '</a></span><span class="badge">' + esc(Number(l.total).toLocaleString()) + ' entries</span></div><div class="small muted">' +
         esc(types + ". Read " + when(l.checked_at) + "; compared since " + when(l.baseline_set_at) + "." + note) + "</div></div>";
     }).join("") || '<p class="small muted">No list has been read yet.</p>';
     var listName = {};
@@ -316,7 +323,7 @@
 
     var up = s.un_press || {}, ur = s.un_committee_releases || [];
     document.getElementById("un-releases").innerHTML = (ur.length ? '<p class="small muted">' + ur.map(function (r) {
-      return '<a href="' + esc(r.url) + '" rel="noopener">' + esc(r.id) + "</a> (" + esc(r.published.slice(0, 10)) + ")";
+      return '<a href="' + href(r.url) + '" rel="noopener">' + esc(r.id) + "</a> (" + esc(r.published.slice(0, 10)) + ")";
     }).join(", ") + ".</p>" : '<p class="small muted">None seen in the last 60 days.</p>') +
       '<p class="small muted">' + esc("Document number, date and link only (UN terms of use). The UN's press feed holds its ten newest releases of every kind, so a release can come and go between two of Headwind's readings" +
       (up.checked_at ? "; on the last reading (" + when(up.checked_at) + ") the feed reached back to " + when(up.oldest) + (!up.previous_read ? " (the first reading, so nothing to compare)." : up.may_have_missed ? ", after the reading before it (" + when(up.previous_read) + "): a release in between may be missed." : ", which covers the time since the reading before.") : ".")) + "</p>";
@@ -324,13 +331,13 @@
     var so = s.scotus_opinions || [], st = s.scotus_tracked || [];
     document.getElementById("scotus-tracked").innerHTML = st.map(function (t) {
       var last = t.last_entry || {};
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(t.url || "") + '" rel="noopener">No. ' + esc(t.docket) + "</a>: " + esc((t.petitioner || "") + " v. " + (t.respondent || "")) + '</span><span class="badge">tariff authority</span></div><div class="small muted">' +
+      return '<div class="row"><div class="row-title"><span><a href="' + href(t.url || "") + '" rel="noopener">No. ' + esc(t.docket) + "</a>: " + esc((t.petitioner || "") + " v. " + (t.respondent || "")) + '</span><span class="badge">tariff authority</span></div><div class="small muted">' +
         esc((t.decided ? "Decided " + t.decided + ": " + (t.decision || "") + " " : "Not decided. ") + (last.date ? "Newest docket entry " + last.date + ": " + last.text : "") + (t.error ? " Not read on the last run: " + t.error : "")) + "</div></div>";
     }).join("");
     var soShown = 12;
     function soRow(o) {
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(o.link) + '" rel="noopener">' + esc(o.title) + "</a>, No. " + esc(o.docket) + '</span><span class="badge">' + esc(o.decided || ("posted " + String(o.posted || "").slice(0, 10))) + '</span></div><div class="small muted">' +
-        esc((o.kind === "signed" ? (o.author || "Signed opinion") : "Per curiam") + "; term 20" + o.term + ". ") + '<a href="' + esc(o.docket_url) + '" rel="noopener">Docket</a></div></div>';
+      return '<div class="row"><div class="row-title"><span><a href="' + href(o.link) + '" rel="noopener">' + esc(o.title) + "</a>, No. " + esc(o.docket) + '</span><span class="badge">' + esc(o.decided || ("posted " + String(o.posted || "").slice(0, 10))) + '</span></div><div class="small muted">' +
+        esc((o.kind === "signed" ? (o.author || "Signed opinion") : "Per curiam") + "; term 20" + o.term + ". ") + '<a href="' + href(o.docket_url) + '" rel="noopener">Docket</a></div></div>';
     }
     // The newest soShown opinions, then "Show all N" with a find box (tic-fold.js).
     document.getElementById("scotus-opinions").innerHTML = so.length ? '<div data-tic-fold="' + soShown + '" data-tic-fold-find>' + so.map(soRow).join("") + "</div>" +
@@ -340,8 +347,8 @@
     var uj = s.uksc_judgments || [], us = s.uksc_sitemap || {}, ujShown = 12;
     function ujRow(j) {
       var cs = j.cases || [], first = cs[0] || {};
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(j.judgment_pdf || first.url || "") + '" rel="noopener">' + esc(j.citation) + "</a>: " +
-        cs.map(function (c) { return '<a href="' + esc(c.url) + '" rel="noopener">' + esc(c.title) + "</a> (" + esc(c.case_id) + ")"; }).join("; ") +
+      return '<div class="row"><div class="row-title"><span><a href="' + href(j.judgment_pdf || first.url || "") + '" rel="noopener">' + esc(j.citation) + "</a>: " +
+        cs.map(function (c) { return '<a href="' + href(c.url) + '" rel="noopener">' + esc(c.title) + "</a> (" + esc(c.case_id) + ")"; }).join("; ") +
         '</span><span class="badge">' + esc(j.judgment_date) + "</span></div></div>";
     }
     document.getElementById("uksc-judgments").innerHTML = (uj.length ? '<div data-tic-fold="' + ujShown + '" data-tic-fold-find>' + uj.map(ujRow).join("") + "</div>"
@@ -353,7 +360,7 @@
     function cjRow(j) {
       var mark = (j.selected ? ' <span class="badge">' + esc(j.selected) + "</span>" : "") +
         (j.restrictive_measures && j.selected !== "restrictive measures" ? ' <span class="badge">restrictive measures</span>' : "");
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(j.url) + '" rel="noopener">' +
+      return '<div class="row"><div class="row-title"><span><a href="' + href(j.url) + '" rel="noopener">' +
         esc((j.cases || []).join(", ")) + "</a>: " + esc(j.parties || "parties not yet published") + " (" +
         esc(j.court + (j.formation ? ", " + j.formation : "")) + ")" + (j.language === "en" ? "" : " [" + esc(j.language || "?") + "]") +
         mark + '</span><span class="badge">' + esc(j.date) + "</span></div></div>";
@@ -390,13 +397,13 @@
       return '<div class="row"><div class="row-title"><span>' + esc(d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "")) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(d.publisher + ". " + lines.join(" ")) + "</div>" + named(d) + "</div>";
     }).join("") || (sl.length ? '<p class="small muted">No change seen in the last 30 days of readings. Compared since ' + esc(when(sl[0].baseline_set_at)) + ".</p>" : "");
     table("screening-table", ["List", "Publisher", "Entries", "Publisher's last update"], sl.map(function (l) {
-      return ['<a href="' + esc(l.url) + '" rel="noopener">' + esc(l.name) + "</a>", esc(l.publisher), esc(Number(l.total).toLocaleString() + (l.ended ? " (" + Number(l.ended).toLocaleString() + " past their end date)" : "")), esc(day(l.source_last_updated))];
+      return ['<a href="' + href(l.url) + '" rel="noopener">' + esc(l.name) + "</a>", esc(l.publisher), esc(Number(l.total).toLocaleString() + (l.ended ? " (" + Number(l.ended).toLocaleString() + " past their end date)" : "")), esc(day(l.source_last_updated))];
     }));
 
     var mn = s.minerals || {};
     if ((mn.import_sources || []).length) {
       document.getElementById("minerals-note").innerHTML = esc("Net import reliance in " + mn.reliance_year + " is imports less exports, adjusted for stock changes, as a share of US consumption. Import shares are for " + mn.sources_period + ". Annual figures, copied as published in the ") +
-        '<a href="' + esc(mn.url) + '" rel="noopener">' + esc("USGS Mineral Commodity Summaries " + String(mn.edition || "").replace("MCS", "") + " data release") + "</a>" + esc(mn.published ? " of " + day(mn.published + "T12:00:00Z") + "." : ".") +
+        '<a href="' + href(mn.url) + '" rel="noopener">' + esc("USGS Mineral Commodity Summaries " + String(mn.edition || "").replace("MCS", "") + " data release") + "</a>" + esc(mn.published ? " of " + day(mn.published + "T12:00:00Z") + "." : ".") +
         esc(" The table lists the " + mn.import_sources.length + " commodities in the Summaries' import-sources figure; the ") + '<a href="data/minerals.json">data file</a>' + esc(" also has net import reliance for " + (mn.reliance || []).length + " commodities." +
           (mn.read_from && mn.read_from.copy === "stored" ? " ScienceBase did not answer the last reading, so these figures come from Headwind's stored copy of the same release, which matches the checksums USGS lists." : ""));
       table("minerals-table", ["Commodity", "Net import reliance", "Import sources and their share"], mn.import_sources.map(function (m) {
@@ -408,7 +415,7 @@
         var listed = mn.import_sources.filter(function (m) { return (m.critical || []).length; }).length;
         var relRows = (mn.reliance || []).filter(function (r) { return (r.critical || []).length; }).length;
         document.getElementById("minerals-list").innerHTML = esc((listed === mn.import_sources.length ? "Every commodity in this table is" : listed + " of these " + mn.import_sources.length + " commodities are") + " on the ") +
-          '<a href="' + esc(cl.url) + '" rel="noopener">' + esc(cl.title) + "</a>" +
+          '<a href="' + href(cl.url) + '" rel="noopener">' + esc(cl.title) + "</a>" +
           esc(" (" + cl.count + " minerals, " + cl.citation + ", published " + day(cl.published + "T12:00:00Z") + "). USGS reports fourteen of them together as rare earths." +
             (cl.not_in_import_sources.length ? " Not in this table: " + cl.not_in_import_sources.join(", ") + "." : "") +
             " In the net import reliance table, " + relRows + " of " + (mn.reliance || []).length + " rows are list minerals; that table has no row for " + cl.not_in_reliance_table.join(", ") + ".");
@@ -420,7 +427,7 @@
       if (wd.status === "ok" && (wd.series || []).length) {
         var prod = wd.series.filter(function (x) { return x.kind === "production"; });
         document.getElementById("world-note").innerHTML = esc("World production by country, latest year USGS gives, from the ") +
-          '<a href="' + esc(wd.item_url) + '" rel="noopener">' + esc(wd.title || "Mineral Commodity Summaries") + "</a>" +
+          '<a href="' + href(wd.item_url) + '" rel="noopener">' + esc(wd.title || "Mineral Commodity Summaries") + "</a>" +
           esc(" (" + wd.file + ", CC0). " + wd.note + euNote + (wd.read_from && wd.read_from.copy === "stored" ? " ScienceBase did not answer the last reading, so this table comes from Headwind's stored copy of the same file, which matches the checksum USGS lists." : "") + " Reserves are in the ") + '<a href="data/minerals.json">data file</a>' + esc(".");
         table("world-table", ["Commodity", "Statistic", "Year", "Largest producer", "Top 3", "China", "HHI", "EU"], prod.map(function (x) {
           return [esc(x.commodity), esc(x.statistic + (x.unit ? ", " + x.unit : "")), esc(x.year),
@@ -442,7 +449,7 @@
       var bits = [String(r.action || "").replace(/[.;\s]+$/, "")];
       if (r.effective_on) { bits.push("effective " + r.effective_on); }
       if ((r.named_dates || []).length) { bits.push("later dates named: " + r.named_dates.join(", ")); }
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(String(r.published_date) > todayUtc ? "to be published " + r.published_date : r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
+      return '<div class="row"><div class="row-title"><span><a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(String(r.published_date) > todayUtc ? "to be published " + r.published_date : r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
     });
     // #rules-list carries data-tic-fold="6": the newest six, then "Show all N" (tic-fold.js).
     document.getElementById("rules-list").innerHTML = ruleRows.length ? ruleRows.join("")
@@ -461,7 +468,7 @@
     });
     var years = Object.keys(hts.by_year || {}).slice(-4).map(function (y) { return y + " " + hts.by_year[y]; });
     var pending = (s.signed_actions || []).filter(function (a) { return !a.fr_document; }).map(function (a) {
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(a.url) + '" rel="noopener">' + esc("The White House: " + a.title) + '</a></span><span class="badge">' + esc(a.date) + '</span></div><div class="small muted">Signed; not yet in the Federal Register.</div></div>';
+      return '<div class="row"><div class="row-title"><span><a href="' + href(a.url) + '" rel="noopener">' + esc("The White House: " + a.title) + '</a></span><span class="badge">' + esc(a.date) + '</span></div><div class="small muted">Signed; not yet in the Federal Register.</div></div>';
     });
     document.getElementById("tariffs-list").innerHTML =
       paceLine(s.tariff_pace, "presidential tariff actions published") +
@@ -484,7 +491,7 @@
       if (r.withdrawn) { bits.push("withdrawn after it was filed"); }
       if (r.text_error) { bits.push("its text could not be read"); }
       var badge = r.indicator_state ? '<span class="badge' + (r.indicator_state === "present" ? " badge-warn" : "") + '">' + esc(stateWord[r.indicator_state]) + "</span>" : "";
-      return '<div class="row"><div class="row-title"><span><a href="' + esc(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + "</a></span>" + badge + '</div><div class="small muted">' + esc(bits.join("; ")) + "</div></div>";
+      return '<div class="row"><div class="row-title"><span><a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + "</a></span>" + badge + '</div><div class="small muted">' + esc(bits.join("; ")) + "</div></div>";
     });
     var piLane = (s.lanes || {}).inspection || {};
     var countedText = Object.keys(counted).map(function (k) { return k + " " + counted[k]; }).join(", ");

@@ -9,6 +9,7 @@ import unittest
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 for cand in (HERE, HERE.parent / "tools", HERE.parent):
@@ -498,6 +499,39 @@ class GhStoreTests(unittest.TestCase):
         s.upload("t", [Path("x.tar.gz")])
         self.assertTrue(all("--clobber" not in c for c in calls))
         self.assertIn("metacog-osint/tic-archive", calls[-1])
+
+    def test_a_listing_that_fails_in_passing_is_asked_again(self):
+        """HTTP 504 on `gh api --paginate` turned two runs red after a good deploy (5 Dec 2026)."""
+        calls, waits = [], []
+
+        def flaky(fail_first, message="gh api --paginate failed: gh: HTTP 504"):
+            def runner(args):
+                calls.append(args)
+                if len(calls) <= fail_first:
+                    raise ta.ArchiveError(message)
+                if "assets" in args[-3]:
+                    return "12 a.tar.gz\n"
+                return "99\n" if "/releases/tags/" in args[1] else "orbit-raw-2026-11\n"
+            return runner
+
+        with mock.patch.object(ta.time, "sleep", waits.append), mock.patch.object(ta, "log", lambda m: None):
+            s = ta.GhStore("metacog-osint/tic-archive", flaky(2))
+            self.assertEqual(s.tags("orbit-"), ["orbit-raw-2026-11"])          # the third try answers
+            self.assertEqual((len(calls), waits), (3, [5, 10]))
+            del calls[:], waits[:]
+            s = ta.GhStore("metacog-osint/tic-archive", flaky(1))
+            self.assertEqual(s.assets("t"), {"a.tar.gz": 12})                  # the release id, asked twice, then its assets
+            self.assertEqual(len(calls), 3)
+            del calls[:], waits[:]
+            s = ta.GhStore("metacog-osint/tic-archive", flaky(99))
+            with self.assertRaises(ta.ArchiveError):                          # three failures are a failure
+                s.tags("orbit-")
+            self.assertEqual(len(calls), 3)
+            del calls[:], waits[:]
+            s = ta.GhStore("metacog-osint/tic-archive", flaky(99, "gh api failed: gh: Not Found (HTTP 404)"))
+            with self.assertRaises(ta.ArchiveError):                          # no such release: an answer, not a fault
+                s.assets("t")
+            self.assertEqual((len(calls), waits), (1, []))
 
 
 if __name__ == "__main__":

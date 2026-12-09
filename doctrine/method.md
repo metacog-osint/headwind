@@ -57,13 +57,20 @@ produce a z in the hundreds.
 
 **Food lanes, two more rules beside z (`headwind-1.10`, 16 Nov 2026, from the 15 Nov suite review).**
 Local food (WFP) and the FAO indices are also an anomaly when the latest reading is a rise above the 95th percentile
-of the same baseline (`rank`), or when the reading has risen six or more months in a row (`run`), in both cases with
+of the same baseline (`rank`), or when prices have risen six or more months in a row (`run`), in both cases with
 a move of at least the lane's floor (`stats.rank_run`). Why: Sudan's food prices rose a median 50% in three months to
-September 2026, the seventh straight monthly rise and the third-highest reading in five years, and z could not flag
+September 2026, the third-highest reading in five years, and z could not flag
 it (z +2.4; the trending, fat-tailed baseline put the line at +67.6%); six of 17 countries and three FAO indices had
 never tripped z in their baselines. Currencies and energy keep z alone. Items carry `rules` (which fired) and
-`rise_run`, and `flag_rate` counts all three rules on the baseline's own readings (5% to 20% on the 16 Nov files).
-Checked on the local WFP files of 16 Nov: only Sudan flags (+55.9% to October 2026, rank and run, nine rises).
+`rise_run`, and `flag_rate` counts all three rules on the baseline's own readings.
+
+**What `run` counts (`headwind-1.11`, 9 Dec 2026).** A month counts as a rise when the price level is above the
+month before: for an FAO index, the index itself; for a country's local food prices, the median one-month change
+across the market-and-commodity series priced in both months (at least five), above zero. A fall, no change or a
+month without enough series starts the count over (`stats.rise_runs`, `food._level_runs`). From `headwind-1.10` to
+`headwind-1.11` the count was taken over the readings themselves, which are changes: it counted months in which the
+change grew, so a steady rise of 3% a month counted as no run and a fall that slowed counted as one. `rise_run`
+values and "N rises in a row" published before 9 Dec 2026 are that older count.
 
 Every item scored by an anomaly rule carries `flag_rate`: the share of the baseline's own changes that
 the same rule would have flagged. It says how often that series trips the rule in ordinary times. A list
@@ -109,6 +116,14 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **The first reading sets the baseline** and reports nothing.
 - **A broken download is not a delisting.** A list that parses short, or that loses more than half
   its entries, fails the lane and keeps the last good copy.
+- **A changed file is not a changed list** (`headwind-1.11`, 9 Dec 2026). A reading in which more than 30% of a
+  sanctions list reads as added, removed, re-keyed or changed, or in which the share of entries with no type or no
+  program stated grew by more than 5 points, is held: the list keeps its last reading, its row says why, and nothing
+  is reported. That is what a publisher issuing its entry ids anew, or renaming a field of its file, looks like. In
+  the record to 9 Dec 2026 the largest true change in one reading was 2.5% of a list. A held list stays held until
+  it is released by hand (the workflow's `rebaseline_lists`, or `HEADWIND_REBASELINE`): that run's reading becomes
+  the list's baseline and no change is reported against the reading before. The screening lists are not held this
+  way.
 - **Countries** are attached only where a program names one country. Programs aimed at conduct
   (terrorism, narcotics, cyber) are left unplaced.
 - **Rules** are reported as the agency titled and described them. Dates come from the document's
@@ -554,6 +569,12 @@ removed named (see Names on list changes).
   and named, with the programs gained and lost.
 - **A list that loses more than half its entries** (lists of 20 or more) fails the lane and is not
   reported as delistings.
+
+## Time limits on a collection (9 Dec 2026)
+Each lane has a wall-clock limit (300 s; 420 s for the sanctions lists) and the collection as a whole 720 s. Replies
+are read in pieces and the clock is checked between them, because a socket timeout limits each wait for bytes and
+not a download. A lane out of time fails like any other failed lane: it keeps its last good copy and its row says
+so. The run's log gives each lane's start and how long it took.
 
 ## Source health (`headwind-1.4`)
 The feed carries a `health` member, one entry per source keyed by the source id its items carry: whether

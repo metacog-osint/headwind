@@ -892,6 +892,45 @@ def check_size(list_id: str, index: dict, prev_index: dict | None) -> None:
         raise ValueError(f"{list_id}: {len(index)} entries against {len(prev_index)} before; not reported as delistings")
 
 
+TURNOVER_LIMIT = 0.3    # more of a list than this added, removed or changed in one reading: the file changed, not the list
+UNSTATED_RISE = 0.05    # the share of entries with no type, or with no program, grew by more than this
+
+
+def _unstated(index: dict) -> dict[str, int]:
+    """How many entries the parser could give no type, and how many no program."""
+    return {"no type": sum(1 for e in index.values() if e[0] == "unknown"),
+            "no program": sum(1 for e in index.values()
+                              if not e[1] or all(g in ("none stated", "unknown") for g in e[1]))}
+
+
+def check_turnover(list_id: str, prev_index: dict, index: dict, d: dict | None) -> None:
+    """Hold a reading that differs from the one before by more than a list changes in a day.
+
+    When a publisher issues its entry ids anew or renames a field, every entry reads as removed and added, or as
+    changed to "unknown" or "none stated". The size checks pass, the false change would be published and the new
+    reading would become the baseline. So a reading in which more than TURNOVER_LIMIT of the list was added,
+    removed, re-keyed or changed, or in which the share of entries without a type or without a program grew by more
+    than UNSTATED_RISE, raises ValueError: the list keeps its last reading and shows the error, like a download cut
+    short (check_size). `d` is delta()'s result for the two readings. In the record to 9 Dec 2026 the largest true
+    change in one reading was 2.5% of a list (the EU's, 7 Dec); the two largest of all, 19% and 56% of the EU's list
+    on 20 and 26 Nov, were its names printed in another order and no change to the list. A held list is released by
+    hand (HEADWIND_REBASELINE, tools/headwind.py)."""
+    n = len(prev_index)
+    if not n:
+        return
+    if d:
+        moved = d["added"] + d["removed"] + d["rekeyed"] + d["changed"] + d.get("vessel_details_only", 0)
+        if moved > n * TURNOVER_LIMIT:
+            raise ValueError(f"{list_id}: {moved} entries read as added, removed or changed against {n} in the "
+                             f"reading before; held as a change in the file, not reported as list changes")
+    before, now = _unstated(prev_index), _unstated(index)
+    for what in before:
+        if now[what] / max(1, len(index)) - before[what] / n > UNSTATED_RISE:
+            raise ValueError(f"{list_id}: {now[what]} of {len(index)} entries with {what} stated, against "
+                             f"{before[what]} of {n} before; held as a change in the file, not reported as list "
+                             f"changes")
+
+
 def _tally(index: dict, ids) -> tuple[dict, dict]:
     by_type, by_group = Counter(), Counter()
     for i in ids:

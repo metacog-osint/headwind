@@ -66,27 +66,32 @@ def score(value: float, base: list[float], floor: float) -> dict:
 
 
 RANK_TOP = 0.05      # food lanes: a rise in the top 5% of the series' own baseline
-RUN_MIN = 6          # food lanes: the reading has risen this many months in a row
+RUN_MIN = 6          # food lanes: the price level has risen this many months in a row
 
 
-def rank_run(value: float, base: list[float], history: list[float], floor: float) -> dict:
-    """Two rules beside z for the food lanes (16 Nov 2026, from the 15 Nov suite review: Sudan's food
-    prices rose a median 50% in three months, the seventh straight monthly rise and the third-highest reading in five
-    years, and z could not flag it because the baseline itself trends and has fat tails).
+def rise_runs(steps: list[float | None]) -> list[int]:
+    """For each one-month step of a level (its change on the month before), how many steps in a row up to and
+    including it were rises (above zero). A fall, no change or a missing month (None) starts the count over."""
+    out, run = [], 0
+    for s in steps:
+        run = run + 1 if (s is not None and s > 0) else 0
+        out.append(run)
+    return out
+
+
+def rank_run(value: float, base: list[float], floor: float, run: int, base_runs: list[int] | None = None) -> dict:
+    """Two rules beside z for the food lanes (16 Nov 2026, from the 15 Nov suite review: Sudan's food prices rose a
+    median 50% in three months, one of the highest readings in five years, and z could not flag it because the
+    baseline itself trends and has fat tails).
 
     rank: value is above the 95th percentile of `base` and a rise of at least `floor`.
-    run:  `history` (the readings in time order, ending with `value`) rose RUN_MIN or more times in a row, and value
-          is a rise of at least `floor`.
+    run:  the price level rose in each of the last `run` months, `run` is RUN_MIN or more, and value is a rise of
+          at least `floor`. `run` counts rises in the level (rise_runs), never in `value`: a change that grows from
+          -5% to -1% is a level still falling. Until 9 Dec 2026 the count was taken over the changes themselves, so
+          it counted months in which the change grew.
     flag_rate_rules is how often z, rank or run would have fired on the baseline's own readings (rank judged against
-    the same baseline)."""
-    out = {"rank_share_above": None, "rank": False, "rise_run": 0, "run": False, "flag_rate_rules": None}
-    run = 0
-    for a, b in zip(reversed(history[:-1]), reversed(history)):
-        if b > a:
-            run += 1
-        else:
-            break
-    out["rise_run"] = run
+    the same baseline); `base_runs` gives the run at each of them, in the same order."""
+    out = {"rank_share_above": None, "rank": False, "rise_run": run, "run": False, "flag_rate_rules": None}
     out["run"] = bool(run >= RUN_MIN and value >= floor)
     if len(base) >= MIN_BASELINE:
         cut = statistics.quantiles(base, n=20)[-1]
@@ -94,18 +99,11 @@ def rank_run(value: float, base: list[float], history: list[float], floor: float
         out["rank"] = bool(value > cut and value >= floor)
         med = statistics.median(base)
         scale = max(1.4826 * statistics.median(abs(b - med) for b in base), floor / Z_ANOMALY)
-        # Where the baseline sits in history (a contiguous stretch), so each baseline reading's own run is known.
-        start = next((i for i in range(len(history) - len(base), -1, -1) if history[i:i + len(base)] == base), None)
         fired = 0
         for j, b in enumerate(base):
             z_hit = scale > 0 and abs((b - med) / scale) >= Z_ANOMALY and abs(b) >= floor
             r_hit = b > cut and b >= floor
-            n_hit = False
-            if start is not None:
-                k, r = start + j, 0
-                while k - r - 1 >= 0 and history[k - r] > history[k - r - 1]:
-                    r += 1
-                n_hit = r >= RUN_MIN and b >= floor
+            n_hit = bool(base_runs) and j < len(base_runs) and base_runs[j] >= RUN_MIN and b >= floor
             fired += 1 if (z_hit or r_hit or n_hit) else 0
         out["flag_rate_rules"] = round(fired / len(base), 3)
     return out

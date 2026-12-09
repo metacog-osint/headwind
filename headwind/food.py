@@ -32,6 +32,7 @@ FAO_COLUMNS = {
 FAO_HORIZON, FAO_WINDOW, FAO_FLOOR = 1, 120, 2.0       # one month against ten years; at least 2%
 WFP_HORIZON, WFP_WINDOW, WFP_FLOOR = 3, 60, 10.0       # three months against five years; at least 10%
 WFP_MIN_SERIES = 5
+RUN_COUNTS = "level"    # what rise_run counts since headwind-1.11: months the price level rose (a kept reading says so)
 WFP_STALE_MONTHS = 4
 # WFP's files also carry exchange rates by market ("Exchange rate" or "Exchange rate (unofficial)", local currency
 # per US dollar). They are read on their own (measure_wfp_fx), never as a food price: one month against five years,
@@ -94,9 +95,14 @@ def measure_fao(series: dict[str, list[tuple[str, float]]]) -> list[dict]:
         m = stats.measure(pts, FAO_HORIZON, FAO_WINDOW, FAO_FLOOR)
         if not m:
             continue
-        ch = [c for c in stats.changes([v for _, v in pts], FAO_HORIZON) if c is not None]
-        base = ch[max(0, len(ch) - FAO_HORIZON - FAO_WINDOW): len(ch) - FAO_HORIZON]
-        rr = stats.rank_run(ch[-1], base, ch, FAO_FLOOR / 100.0)
+        values = [v for _, v in pts]
+        # The run rule counts months in which the index itself rose, whatever the horizon of the change scored.
+        level_runs = stats.rise_runs(stats.changes(values, 1))
+        kept = [(c, r) for c, r in zip(stats.changes(values, FAO_HORIZON), level_runs) if c is not None]
+        ch, runs = [c for c, _ in kept], [r for _, r in kept]
+        lo, hi = max(0, len(ch) - FAO_HORIZON - FAO_WINDOW), len(ch) - FAO_HORIZON
+        base = ch[lo:hi]
+        rr = stats.rank_run(ch[-1], base, FAO_FLOOR / 100.0, runs[-1], runs[lo:hi])
         ups = [1 for a, b in zip(pts[-121:-1], pts[-120:]) if b[1] > a[1]]
         out.append({
             "id": sid, "name": name, "period": m["date"], "value": m["value"], "prior_period": m["prior_date"],
@@ -170,6 +176,19 @@ def _monthly(csv_text: str, keep) -> tuple[dict, set, set]:
     return monthly, markets, names
 
 
+def _level_runs(monthly: dict, periods: list[str], min_series: int) -> dict[str, int]:
+    """{month: how many months in a row, up to and including it, prices rose on the month before}. A month's
+    prices rose when the median one-month change across the series priced in both months is above zero; a month
+    with fewer than `min_series` such series, or with no month before it, starts the count over."""
+    runs: dict[str, int] = {}
+    for p in periods:
+        prev = _shift(p, 1)
+        ch = [m[p] / m[prev] - 1.0 for m in monthly.values() if p in m and prev in m and m[prev] > 0]
+        rose = len(ch) >= min_series and statistics.median(ch) > 0
+        runs[p] = runs.get(prev, 0) + 1 if rose else 0
+    return runs
+
+
 def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, min_series: int,
                     rank_run: bool = False):
     """The latest month's median change across series, scored against the country's own earlier medians:
@@ -186,10 +205,12 @@ def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, 
     period, med, n, up_share = medians[-1]
     # Baseline: the country's own medians, ending `horizon` months before the latest, so none overlaps it.
     cutoff = _shift(period, horizon)
+    base_periods = [p for p, _, _, _ in medians if p <= cutoff][-window:]
     base = [m for p, m, _, _ in medians if p <= cutoff][-window:]
     sc = stats.score(med, base, floor_pct / 100.0)
     if rank_run:  # food only: a rank and a run-length rule beside z (stats.rank_run)
-        rr = stats.rank_run(med, base, [m for _, m, _, _ in medians], floor_pct / 100.0)
+        runs = _level_runs(monthly, periods, min_series)
+        rr = stats.rank_run(med, base, floor_pct / 100.0, runs.get(period, 0), [runs.get(p, 0) for p in base_periods])
         sc = {**sc, "rules": _rules(sc["anomaly"], rr), "rise_run": rr["rise_run"],
               "rank_share_above": rr["rank_share_above"],
               "flag_rate": rr["flag_rate_rules"] if rr["flag_rate_rules"] is not None else sc["flag_rate"],
@@ -216,6 +237,7 @@ def measure_wfp(csv_text: str, today_period: str) -> dict | None:
         "flag_rate": sc["flag_rate"], "expected": sc.get("expected"), "exceedance": sc.get("exceedance"),
         "months_old": months_old, "stale": stale,
         "rules": sc.get("rules", []), "rise_run": sc.get("rise_run"), "rank_share_above": sc.get("rank_share_above"),
+        "run_counts": RUN_COUNTS,
         "anomaly": bool(sc["anomaly"] and not stale),
     }
 

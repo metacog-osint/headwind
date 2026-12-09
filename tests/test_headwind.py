@@ -327,14 +327,52 @@ class TestParsers(unittest.TestCase):
 
     def test_rank_and_run_rules(self):
         base = [0.01 * (i % 7) for i in range(60)]                      # 0% to 6%, a quiet history
-        self.assertEqual(stats.rank_run(0.065, base, base + [0.065], 0.1)["rank"], False)  # top, but under the floor
-        rr = stats.rank_run(0.20, base, base + [0.20], 0.1)
+        self.assertEqual(stats.rank_run(0.065, base, 0.1, 0)["rank"], False)  # top, but under the floor
+        rr = stats.rank_run(0.20, base, 0.1, 0)
         self.assertTrue(rr["rank"])
         self.assertEqual(rr["rank_share_above"], 0.0)
-        hist = base + [0.07, 0.08, 0.09, 0.10, 0.11, 0.12]
-        rr = stats.rank_run(0.12, base, hist, 0.1)
-        self.assertEqual((rr["rise_run"], rr["run"]), (9, True))       # 0.00 -> 0.03 at the end of base counts too
-        self.assertEqual(stats.rank_run(0.05, [0.05] * 30, [0.05] * 31, 0.01)["flag_rate_rules"], 0.0)  # ties never rank
+        rr = stats.rank_run(0.12, base, 0.1, 9)
+        self.assertEqual((rr["rise_run"], rr["run"]), (9, True))
+        self.assertFalse(stats.rank_run(0.12, base, 0.1, 5)["run"])     # five rises in a row is not six
+        self.assertFalse(stats.rank_run(0.05, base, 0.1, 9)["run"])     # nine rises, but the move is under the floor
+        self.assertEqual(stats.rank_run(0.05, [0.05] * 30, 0.01, 0, [0] * 30)["flag_rate_rules"], 0.0)  # ties never rank
+        # the flag rate counts the run rule at each baseline reading: three of thirty stood on a run of six
+        self.assertEqual(stats.rank_run(0.05, [0.05] * 30, 0.01, 0, [6] * 3 + [0] * 27)["flag_rate_rules"], 0.1)
+
+    def test_run_rule_counts_rises_in_the_level(self):
+        """The run is months in which the price level rose, not months in which the change grew."""
+        self.assertEqual(stats.rise_runs([None] + [0.03] * 8)[-1], 8)                   # eight steady +3% months
+        self.assertEqual(stats.rise_runs([-0.05, -0.04, -0.03, -0.02, -0.01])[-1], 0)   # a fall that slows is no rise
+        self.assertEqual(stats.rise_runs([0.02, 0.0, 0.01, None, 0.01, 0.02]), [1, 0, 1, 0, 1, 2])
+
+        def months(n):
+            return [f"{2020 + i // 12}-{i % 12 + 1:02d}" for i in range(n)]
+
+        # FAO: forty flat months, then eight months of +3% each. The monthly change never grows, the index does.
+        flat, up = [100.0] * 40, [100.0 * 1.03 ** k for k in range(1, 9)]
+        m = food.measure_fao({"Food Price Index": list(zip(months(48), flat + up))})[0]
+        self.assertEqual((m["rise_run"], "run" in m["rules"], m["anomaly"]), (8, True, True))
+        # ... and eight months of a fall that slows (-8% to -1%): the change grows every month, the index never rises.
+        down, v = [], 100.0
+        for k in range(8, 0, -1):
+            v *= 1 - k / 100.0
+            down.append(v)
+        m = food.measure_fao({"Food Price Index": list(zip(months(48), flat + down))})[0]
+        self.assertEqual((m["rise_run"], m["rules"], m["anomaly"]), (0, [], False))
+
+        # WFP: five series, flat for forty months, then +4% a month for eight (12.5% over three months, steady).
+        def wfp(levels):
+            rows = ["date,market_id,market,commodity_id,commodity,unit,pricetype,currency,price,priceflag"]
+            for p, price in zip(months(48), levels):
+                rows += [f"{p}-15,{s},M{s},1,Sorghum,KG,Retail,SDG,{price * (s + 1):.4f},actual" for s in range(5)]
+            return "\n".join(rows) + "\n"
+
+        w = food.measure_wfp(wfp(flat + [100.0 * 1.04 ** k for k in range(1, 9)]), "2024-01")
+        self.assertAlmostEqual(w["median_change_pct"], 12.5, places=1)
+        self.assertEqual((w["rise_run"], "run" in w["rules"], w["anomaly"]), (8, True, True))
+        # Prices that jump 60% and then slip 1% a month: no month rose after the jump, so there is no run.
+        w = food.measure_wfp(wfp(flat[:39] + [160.0 * 0.99 ** k for k in range(9)]), "2024-01")
+        self.assertEqual((w["rise_run"], "run" in w["rules"]), (0, False))
 
     def test_wfp_market_exchange_rate(self):
         # Sudan's file has Khartoum's unofficial rate; it is read on its own and kept out of the food median.
@@ -2722,6 +2760,51 @@ class TestUnusualListMatchesRule(unittest.TestCase):
         self.assertIn("Robust z of 3.5 or more", m.group(0))
         self.assertIn("95th percentile", m.group(0))
         self.assertIn("six months in a row", m.group(0))
+
+
+class TestLinksFromData(unittest.TestCase):
+    """An address read from a source's own data is a link only when it is http or https (the page's CSP blocks
+    javascript: addresses already; this keeps them out of the markup as well)."""
+
+    def test_only_http_and_https_addresses_become_links(self):
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        bad = "javascript:alert(document.domain)"
+        snap = {
+            "generated_at": "2026-12-09T12:00:00+00:00",
+            "scotus_opinions": [
+                {"link": bad, "title": "Bad v. Link", "docket": "25-1", "decided": "2026-12-01", "kind": "signed",
+                 "term": "26", "docket_url": " JavaScript:alert(1)"},
+                {"link": "https://www.supremecourt.gov/opinions/26pdf/25-2.pdf", "title": "Good v. Link",
+                 "docket": "25-2", "decided": "2026-12-02", "kind": "signed", "term": "26",
+                 "docket_url": "https://www.supremecourt.gov/docket/25-2"}],
+            "scotus_tracked": [{"url": "data:text/html,x", "docket": "24-1287", "petitioner": "A", "respondent": "B"}],
+            "cjeu_judgments": [{"url": bad, "cases": ["C-1/26"], "court": "Court of Justice", "language": "en",
+                                "date": "2026-12-01"}],
+            "signed_actions": [{"url": "vbscript:x", "title": "An Order", "date": "2026-12-01"}],
+            "events": [{"id": "e", "date": "2026-12-20", "title": "A dated notice", "source": {"url": bad}}],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.json"
+            f.write_text(json.dumps(snap), encoding="utf-8")
+            h = Path(d) / "h.js"
+            h.write_text((ROOT / "tests" / "unusual_harness.js").read_text(encoding="utf-8").replace(
+                "fx: els[\"fx-table\"] && els[\"fx-table\"].innerHTML",
+                "all: Object.keys(els).map(function (k) { return String(els[k].innerHTML || ''); }).join(' ')"),
+                encoding="utf-8")
+            out = subprocess.run([node, str(h), str(ROOT / "site_src" / "app.js"), str(f)],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout
+        page = json.loads(out)["all"]
+        for title in ("Bad v. Link", "Good v. Link", "No. 24-1287", "C-1/26", "An Order"):
+            self.assertIn(title, page)                                  # every row is still drawn
+        hrefs = re.findall(r'href="([^"]*)"', page)
+        self.assertIn("https://www.supremecourt.gov/opinions/26pdf/25-2.pdf", hrefs)
+        self.assertIn("https://www.supremecourt.gov/docket/25-2", hrefs)
+        for u in hrefs:
+            self.assertRegex(u, r"^(https?://|#|data/)", u)             # a source's link, no link, or a file of the site's own
+        self.assertNotIn("alert(", page)
 
 
 class TestWatchFixes(unittest.TestCase):

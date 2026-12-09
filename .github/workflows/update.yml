@@ -51,6 +51,10 @@ on:
         description: "Start from no state on purpose (sets new list baselines). Only when the state is known lost."
         type: boolean
         default: false
+      rebaseline_lists:
+        description: "Sanctions list ids (commas) held for a change in the publisher's file: take this run's reading as the new baseline, with no change reported."
+        type: string
+        default: ""
 permissions:
   contents: write     # the release that keeps the second copy of the state, and the history/ commit
 concurrency:
@@ -59,7 +63,9 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The collection ends itself within about 12 minutes (tools/headwind.py, COLLECT_LIMIT: a lane out of time fails
+    # and keeps its last good copy), so the job limit is a backstop that leaves the later steps their time.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -103,10 +109,12 @@ jobs:
             exit 1
           fi
       - name: Live collection (a failed lane keeps its last good copy and says so on the page)
+        id: collect
         run: python tools/headwind.py collect
         env:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
+          HEADWIND_REBASELINE: ${{ inputs.rebaseline_lists }}
       - name: Build site/
         run: python tools/headwind.py build
       - name: Feed check
@@ -224,9 +232,10 @@ jobs:
       # release assets (tools/tic_archive.py, release headwind-raw-YYYY-MM: a snapshot per run, only changed files
       # uploaded). Not to the public state releases above. API keys are replaced by REDACTED if a reply echoes one.
       # After the deploy, so a failure turns the run red but never holds the live site. Token: TIC_ARCHIVE_TOKEN,
-      # contents:write on tic-archive only.
+      # contents:write on tic-archive only. Only when the collection ran: a run that stopped before it (failed
+      # tests, no state) has no data/raw, and a second error about that hides the first.
       - name: Private archive (raw replies, to tic-archive)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ secrets.TIC_ARCHIVE_TOKEN }}
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
