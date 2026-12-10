@@ -1038,7 +1038,19 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
         dest = out_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8", newline="\n")
+    # Subscribable feeds (kit 0.6.36): Atom and JSON Feed of every item, one pair for the anomalies and one per kind
+    # of item (the second part of its id), under site/feeds/.
+    from tic_doctrine import feeds as tic_feeds
+    tic_feeds.build(feed_doc, out_dir / "feeds", site=feed.SITE, title="Headwind", by=[("kind", "id:2")],
+                    views=[("anomalies", "tier", ["anomaly", "warning"])], known={"kind": list(FEED_KINDS)})
+    files["feeds/index.json"] = (out_dir / "feeds" / "index.json").read_text(encoding="utf-8")
     return files
+
+
+# The kinds of feed item (the second part of an item id) that get a feed of their own even when none is in the feed
+# this run, so a subscription never breaks.
+FEED_KINDS = ("fx", "fxmarket", "fxofficial", "food", "localfood", "pinksheet", "energy", "sanctions", "screening",
+              "control", "inspection", "tariffpace", "hts", "scotus", "scotusdocket", "uksc", "cjeu", "unpress")
 
 
 def check_all(root: Path = ROOT, registers_only: bool = False) -> list[str]:
@@ -1055,6 +1067,9 @@ def check_all(root: Path = ROOT, registers_only: bool = False) -> list[str]:
         for std, sev, msg in contract.check(feat, regs):
             if sev == "error":
                 errs.append(f"{fid}: {std}: {msg}")
+    # The subscribable feeds as built: every file valid and listed in feeds/index.json (kit feeds --check).
+    from tic_doctrine import feeds as tic_feeds
+    errs += [f"site/feeds: {e}" for e in tic_feeds.check_dir(root / "site" / "feeds")]
     return errs
 
 
