@@ -2329,8 +2329,21 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(len(snap["minerals"]["reliance"]), 68)
             files = headwind_cli.build_site(tmp)
             for name in ("data/feed.geojson", "data/events.json", "data/baseline.json", "data/question_drafts.json",
-                         "data/minerals.json", "index.html"):
+                         "data/minerals.json", "index.html", "feeds/index.json"):
                 self.assertIn(name, files)
+            # The subscribable feeds: valid, every kind listed, and the main feed carries every item.
+            from tic_doctrine import feeds as tic_feeds
+            self.assertEqual(tic_feeds.check_dir(tmp / "site" / "feeds"), [])
+            fidx = {f["path"]: f["entries"] for f in json.loads(files["feeds/index.json"])["feeds"]}
+            for kind in headwind_cli.FEED_KINDS:
+                self.assertIn(f"feeds/kind/{kind}.xml", fidx)
+            items = json.loads(files["data/feed.geojson"])["features"]
+            self.assertTrue(items)
+            self.assertEqual(fidx["feeds/feed.xml"], min(len(items), tic_feeds.LIMIT))
+            self.assertLessEqual({f["properties"]["id"].split(":")[1] for f in items}, set(headwind_cli.FEED_KINDS))
+            for href in ("feeds/feed.xml", "feeds/feed.json", "feeds/anomalies.xml", "feeds/kind/sanctions.xml",
+                         "feeds/index.json"):
+                self.assertIn(f'href="{href}"', files["index.html"])
             # The entity export's sources, list by list, written into the page from ftm's table.
             self.assertNotIn(headwind_cli.FTM_SOURCES, files["index.html"])
             self.assertIn("Sources, licences and changes, list by list", files["index.html"])
