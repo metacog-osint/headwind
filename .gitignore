@@ -14,3 +14,7 @@ data/state/
 
 # built by tools/headwind.py build on every run and deployed directly; never committed
 site/
+# local agent notes, kept outside the repo
+/CLAUDE.md
+/HANDOFF.md
+/GEMINI.md
