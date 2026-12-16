@@ -14,7 +14,9 @@ name: update
 # The repository is public (since 15 Nov 2026), so the release is public and the cache is to be treated as
 # public too: nothing goes into the state that may not be published. The indexes hold the publishers' own entry
 # ids, types and programs, taken from public lists, and since headwind-1.9 the names and address countries Headwind
-# publishes (every list but the UN's), and short name hashes; never UN list text. A
+# publishes (every list but the UN's), and short name hashes; never UN list text, and from 16 Dec 2026 not the
+# UN list's index either (its DATAIDs and types): that sits in data/state/private/, which the cache and the release
+# leave out, and goes only to the private archive (lane un-index; restored at the start of every run). A
 # run restores the cache first, the release asset when the cache has nothing, and the newest copy in the private
 # archive (lane `state`, see the last step) when neither has it. With none of the three the run fails, so a
 # lost state is an alarm and not a silent first reading; start a deliberate first reading by hand with
@@ -81,6 +83,7 @@ jobs:
           path: |
             data/snapshot.json
             data/state
+            !data/state/private
           key: headwind-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: headwind-state-
       # Then the private archive: its lane `state` holds the run state of every run whose feed check passed. The
@@ -108,6 +111,23 @@ jobs:
             echo "::error::No state in the Actions cache, the release 'state' or the private archive. Stopping so the list baselines are not started over. If the state is known lost, run the workflow by hand with first_reading ticked."
             exit 1
           fi
+      # The UN list's index is never in the cache or the release (the UN's terms withhold redistribution), so every
+      # run reads it back from the private archive. Without it the lane holds that list (no first reading, no change
+      # reported) and says so; the other lists go on.
+      - name: UN index from the private archive (kept out of the public state)
+        env:
+          GH_TOKEN: ${{ secrets.TIC_ARCHIVE_TOKEN }}
+        run: |
+          if [ -f data/state/private/un-consolidated_index.json ]; then echo "UN index already on disk"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::secret TIC_ARCHIVE_TOKEN is not set, so the UN index was not restored; the UN list is held this run"; exit 0
+          fi
+          if python tools/tic_archive.py restore --program headwind --lane un-index --dest "$RUNNER_TEMP/un-index"; then
+            mkdir -p data/state/private && cp -R "$RUNNER_TEMP/un-index/." data/state/private/
+            ls -l data/state/private
+          else
+            echo "::warning::the UN index could not be restored from the private archive; the UN list is held this run"
+          fi
       - name: Live collection (a failed lane keeps its last good copy and says so on the page)
         id: collect
         run: python tools/headwind.py collect
@@ -120,6 +140,17 @@ jobs:
       - name: Feed check
         id: check
         run: python tools/headwind.py check
+      # Before this run's state is kept anywhere: a failure here stops the run, so the cache never holds a UN index
+      # sha256 whose index the archive does not have, and the next run starts from the run before.
+      - name: UN index to the private archive (kept out of the public state)
+        env:
+          GH_TOKEN: ${{ secrets.TIC_ARCHIVE_TOKEN }}
+        run: |
+          if [ ! -d data/state/private ]; then echo "no private state this run"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::secret TIC_ARCHIVE_TOKEN is not set, so the UN index cannot be kept"; exit 1
+          fi
+          python tools/tic_archive.py put --program headwind --lane un-index --src data/state/private
       # The run's checkout can be older than main: a run queued behind another starts from the commit that
       # triggered it, without the history commit the run before made. So history/ is taken from main's tip first,
       # and the commit is made on main's tip with only history/ staged (reset --mixed moves HEAD and the index,
@@ -156,6 +187,7 @@ jobs:
           path: |
             data/snapshot.json
             data/state
+            !data/state/private
           key: headwind-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy site/ to Cloudflare Pages
         id: deploy
@@ -186,10 +218,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar -czf headwind-state.tar.gz data/snapshot.json data/state
+          tar -czf headwind-state.tar.gz --exclude=data/state/private data/snapshot.json data/state
           ls -l headwind-state.tar.gz
           title="Run state"
-          notes="Headwind's run state: the last good snapshot and the list indexes (the publishers' own entry ids, types and programs, from public lists; names and address countries as Headwind publishes them, for every list but the UN Security Council's; short name hashes). Kept for the workflow to restore. Public with the repository, so nothing goes into it that may not be published."
+          notes="Headwind's run state: the last good snapshot and the list indexes (the publishers' own entry ids, types and programs, from public lists; names and address countries as Headwind publishes them, for every list but the UN Security Council's, whose index is kept only in a private archive; short name hashes). Kept for the workflow to restore. Public with the repository, so nothing goes into it that may not be published."
           if ! gh release view state >/dev/null 2>&1; then
             gh release create state --prerelease --latest=false --title "$title" --notes "$notes"
           else

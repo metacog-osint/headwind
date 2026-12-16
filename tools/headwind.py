@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import faulthandler
+import hashlib
 import json
 import os
 import sys
@@ -374,6 +375,62 @@ def _rebaseline_lists() -> set[str]:
     return named
 
 
+# Lists whose terms withhold redistribution (the UN Security Council's): their entry index never goes into the public
+# run state (sanctions_index.json, which the Actions cache and the release `state` carry). It is kept in
+# data/state/private/<list>_index.json, which update.yml leaves out of the cache and the public tarball and keeps in
+# the private archive (lane un-index); the public state keeps only its sha256.
+PRIVATE_INDEX_LISTS = ("un-consolidated",)
+PRIVATE_STATE_DIR = "private"
+
+
+def _index_sha(index: dict) -> str:
+    return hashlib.sha256(json.dumps(index, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _private_index_path(state_dir: Path, list_id: str) -> Path:
+    return state_dir / PRIVATE_STATE_DIR / f"{list_id}_index.json"
+
+
+def _join_private_indexes(state: dict, state_dir: Path) -> dict:
+    """Put each private list's index back beside its public state. A public entry that names an index (its sha256)
+    whose private copy is missing or differs is marked `index_missing`: that list is held, so no first reading
+    and no change is reported against a baseline that is not there. An entry still holding its index inline (a
+    state written before the split) is used as it is."""
+    out = dict(state)
+    for list_id in PRIVATE_INDEX_LISTS:
+        entry = state.get(list_id)
+        if not entry or "index" in entry or not entry.get("index_sha256"):
+            continue
+        path = _private_index_path(state_dir, list_id)
+        index = None
+        if path.exists():
+            try:
+                index = json.loads(path.read_text(encoding="utf-8")).get("index")
+            except (ValueError, AttributeError):
+                index = None
+        if isinstance(index, dict) and _index_sha(index) == entry["index_sha256"]:
+            out[list_id] = {**entry, "index": index}
+        else:
+            out[list_id] = {**entry, "index_missing": "not on disk" if index is None else "does not match its sha256"}
+    return out
+
+
+def _split_private_indexes(new_state: dict, state_dir: Path) -> dict:
+    """The public state to write: each private list's index goes to its own file and only its sha256 stays."""
+    public = {}
+    for list_id, entry in new_state.items():
+        entry = {k: v for k, v in entry.items() if k != "index_missing"}
+        if list_id in PRIVATE_INDEX_LISTS and "index" in entry:
+            index = entry.pop("index")
+            path = _private_index_path(state_dir, list_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"list": list_id, "checked_at": entry.get("checked_at"), "index": index},
+                                       separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+            entry["index_sha256"] = _index_sha(index)
+        public[list_id] = entry
+    return public
+
+
 def _lane_sanctions(raw_dir, prev, getter):
     """Compare each list with the index kept from the last run. A list's first reading only sets its baseline.
 
@@ -381,6 +438,7 @@ def _lane_sanctions(raw_dir, prev, getter):
     is shown with the error, and the others go on. The lane fails only when no list can be read."""
     state_path = (Path(raw_dir).parent / "state" / "sanctions_index.json")
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    state = _join_private_indexes(state, state_path.parent)
     prev_status = {l["id"]: l for l in (prev.get("sanctions_lists") or [])}
     now = fetch.now_utc()
     new_state, deltas, lists, recs, errors = {}, [], [], [], []
@@ -396,6 +454,11 @@ def _lane_sanctions(raw_dir, prev, getter):
 
     for list_id in sanctions.LISTS:
         old = kept = state.get(list_id) or {}
+        if old.get("index_missing"):
+            # The baseline is in the private archive only and could not be read back: hold the list.
+            held(list_id, kept, f"its private index ({PRIVATE_STATE_DIR}/{list_id}_index.json) is "
+                                f"{old['index_missing']}; restore it from the private archive (lane un-index)")
+            continue
         try:
             index, source_generated, rec, dates = _read_list(list_id, raw_dir, getter)
             sanctions.check_size(list_id, index, old.get("index"))
@@ -466,7 +529,8 @@ def _lane_sanctions(raw_dir, prev, getter):
     for e in errors:
         print(f"  sanctions: {e}", file=sys.stderr)
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(new_state, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+    state_path.write_text(json.dumps(_split_private_indexes(new_state, state_path.parent), separators=(",", ":")) + "\n",
+                          encoding="utf-8", newline="\n")
     failed = tuple(e.split(":", 1)[0] for e in errors)
     cross, table = sanctions.vessel_crosslist({k: v.get("index") or {} for k, v in new_state.items()},
                                               stale=tuple(l for l in failed if l in new_state))
