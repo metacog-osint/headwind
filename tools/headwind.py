@@ -411,7 +411,7 @@ def _join_private_indexes(state: dict, state_dir: Path) -> dict:
         if isinstance(index, dict) and _index_sha(index) == entry["index_sha256"]:
             out[list_id] = {**entry, "index": index}
         else:
-            out[list_id] = {**entry, "index_missing": "not on disk" if index is None else "does not match its sha256"}
+            out[list_id] = {**entry, "index_missing": "not on disk" if index is None else "different from the one the state names"}
     return out
 
 
