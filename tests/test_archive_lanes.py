@@ -197,13 +197,14 @@ class TestWorkflowLanes(unittest.TestCase):
         # The Actions cache (evicted after 7 days) and the release `state` (replaced every run) hold these paths.
         save = STEPS["Keep this run's state for the next run"]
         cached = re.findall(r"(?m)^\s{12}(\S+)\s*$", save.split("path: |", 1)[1].split("key:", 1)[0])
-        self.assertEqual(cached, ["data/snapshot.json", "data/state"])
+        # The UN list's index (data/state/private) is left out of both; it has its own private lane (un-index).
+        self.assertEqual(cached, ["data/snapshot.json", "data/state", "!data/state/private"])
         restore = STEPS["Last run's state from the Actions cache (none on the first run)"]
         self.assertEqual(re.findall(r"(?m)^\s{12}(\S+)\s*$", restore.split("path: |", 1)[1].split("key:", 1)[0]),
                          cached)
         (tar,) = re.findall(r"tar -czf headwind-state\.tar\.gz (.+)", step("Second copy of the state"))
-        self.assertEqual(tar.split(), cached)
-        for p in cached:
+        self.assertEqual(tar.split(), ["--exclude=data/state/private", "data/snapshot.json", "data/state"])
+        for p in (c for c in cached if not c.startswith("!")):
             self.assertTrue(p.startswith("data/") and not p.startswith("data/raw"), p)
         self.assertIn("git add history\n", step("History"))
         self.assertIn("pages deploy site --project-name", step("Deploy site/"))
