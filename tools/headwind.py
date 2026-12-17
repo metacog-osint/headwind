@@ -364,12 +364,22 @@ def _read_list(list_id, raw_dir, getter):
 LISTING_DATE_LISTS = ("eu-fsf", "uk-sanctions", "canada-sema", "japan-mof")
 
 
-def _rebaseline_lists() -> set[str]:
+def _screening_ids(raw_dir) -> set[str]:
+    """The ids of the screening lists in the state kept from the last run (EL, DPL, ACN and so on)."""
+    path = Path(raw_dir).parent / "state" / "screening_index.json"
+    try:
+        return set((json.loads(path.read_text(encoding="utf-8")).get("lists") or {}))
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def _rebaseline_lists(extra=()) -> set[str]:
     """List ids named in HEADWIND_REBASELINE (commas or spaces): each takes this run's reading as its new baseline,
-    with no change reported against the one before. For a list sanctions.check_turnover holds, once someone has
-    looked: the publisher changed its ids or its file for good, or the change is real."""
+    with no change reported against the one before. For a list sanctions.check_turnover or screening.check_turnover
+    holds, once someone has looked: the publisher changed its ids or its file for good, or the change is real.
+    `extra` is the screening list ids the run knows (a sanctions list id is always known)."""
     named = set(os.environ.get("HEADWIND_REBASELINE", "").replace(",", " ").split())
-    unknown = named - set(sanctions.LISTS)
+    unknown = named - set(sanctions.LISTS) - set(extra)
     if unknown:
         raise ValueError(f"HEADWIND_REBASELINE names no such list: {', '.join(sorted(unknown))}")
     return named
@@ -442,7 +452,7 @@ def _lane_sanctions(raw_dir, prev, getter):
     prev_status = {l["id"]: l for l in (prev.get("sanctions_lists") or [])}
     now = fetch.now_utc()
     new_state, deltas, lists, recs, errors = {}, [], [], [], []
-    rebaseline = _rebaseline_lists()
+    rebaseline = _rebaseline_lists(_screening_ids(raw_dir))
 
     def held(list_id, old, exc):
         """The list keeps the reading before, and its row shows why."""
@@ -548,7 +558,16 @@ def _lane_screening(raw_dir, prev, getter):
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     now = fetch.now_utc()
     body, rec = fetch.fetch("trade-gov-csl", screening.CSL_URL, raw_dir, "json", timeout=300, getter=getter, gz=True)
-    deltas, lists, new_state = screening.compare(screening.parse(body), state, now)
+    parsed = screening.parse(body)
+    rebaseline = _rebaseline_lists(set(parsed) | _screening_ids(raw_dir))
+    for abbr in sorted(rebaseline & set((state.get("lists") or {}))):
+        print(f"  screening: {abbr}: new baseline set by hand (HEADWIND_REBASELINE); the change from the "
+              f"reading before is not reported", file=sys.stderr)
+    deltas, lists, new_state = screening.compare(parsed, state, now, rebaseline,
+                                                 {l["id"]: l for l in (prev.get("screening_lists") or [])})
+    for row in lists:
+        if row.get("failed_at") == now:
+            print(f"  screening: {row['id']}: {row['error']}", file=sys.stderr)
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(new_state, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     return {"screening": sanctions.roll(prev.get("screening") or [], deltas, now), "screening_lists": lists}, [rec]

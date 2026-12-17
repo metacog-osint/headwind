@@ -317,6 +317,91 @@ class TestListHeldOnFileChange(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _lst(index):
+    return {"name": "Entity List", "publisher": "BIS", "url": "https://example.test/", "index": index}
+
+
+class TestScreeningListHeldOnFileChange(unittest.TestCase):
+    """The screening lists are held as the sanctions lists are: a trade.gov file that issues ids anew or drops a
+    field reads as every entry changed, and that is not a change in the list."""
+
+    NOW, LATER = "2026-12-16T15:00:00Z", "2026-12-17T15:00:00Z"
+
+    def setUp(self):
+        for name, val in (("TURNOVER_FLOOR", 2),):                  # the fixture's lists hold four entries each
+            patcher = mock.patch.object(screening, name, val)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _lists(self):
+        return screening.parse((FIX / "trade_gov_csl.json").read_bytes())
+
+    def test_new_ids_hold_the_list_and_the_others_go_on(self):
+        _, _, state = screening.compare(self._lists(), {}, self.NOW)
+        new = self._lists()
+        new["EL"]["index"] = {"X" + k: v for k, v in new["EL"]["index"].items()}      # every id issued anew
+        deltas, rows, state2 = screening.compare(new, state, self.LATER)
+        self.assertEqual([d for d in deltas if d["list"] == "EL"], [])
+        row = next(r for r in rows if r["id"] == "EL")
+        self.assertIn("held as a change in the file", row["error"])
+        self.assertEqual(row["checked_at"], self.NOW)
+        self.assertEqual(state2["lists"]["EL"]["index"].keys(), state["lists"]["EL"]["index"].keys())
+        self.assertTrue(all("error" not in r for r in rows if r["id"] != "EL"))
+
+    def test_entries_losing_their_type_or_program_hold_the_list_below_the_turnover_limit(self):
+        with mock.patch.object(screening, "TURNOVER_FLOOR", 10):
+            old = {str(i): ["entity", ["Export Administration Regulations"], ["CN"]] for i in range(100)}
+            for what, edit in (("no type", lambda v: ["not stated", v[1], v[2]]), ("no program", lambda v: [v[0], [], v[2]])):
+                new = {k: (edit(v) if int(k) < 12 else v) for k, v in old.items()}      # 12 entries, a new field
+                d = screening.delta("EL", _lst(new), old, self.LATER, None)
+                self.assertLess(d["changed"], len(old) * screening.TURNOVER_LIMIT)
+                with self.assertRaises(ValueError, msg=what) as held:
+                    screening.check_turnover("EL", old, new, d)
+                self.assertIn(what, str(held.exception))
+
+    def test_an_ordinary_change_and_a_small_list_are_not_held(self):
+        old = {str(i): ["entity", ["P"], ["CN"]] for i in range(105)}                    # the size of the ACN
+        new = {**{k: v for k, v in old.items() if int(k) >= 6}, **{"n1": ["entity", ["P"], ["RU"]]}}   # 7 of 105
+        with mock.patch.object(screening, "TURNOVER_FLOOR", 10):
+            screening.check_turnover("ACN", old, new, screening.delta("ACN", _lst(new), old, self.LATER, None))
+            tiny_old = {str(i): ["entity", ["P"], ["CN"]] for i in range(4)}
+            tiny_new = {"x" + k: v for k, v in tiny_old.items()}                          # all re-issued, under the floor
+            screening.check_turnover("X", tiny_old, tiny_new,
+                                     screening.delta("X", _lst(tiny_new), tiny_old, self.LATER, None))
+            screening.check_turnover("X", {}, old, None)                                  # a first reading
+
+    def test_the_lane_keeps_the_reading_before_and_a_release_by_hand_sets_a_new_baseline(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            raw = tmp / "data" / "raw"
+            state_path = tmp / "data" / "state" / "screening_index.json"
+            state_path.parent.mkdir(parents=True)
+            _, rows, state = screening.compare(self._lists(), {}, self.NOW)
+            for entry in state["lists"].values():                                          # the file now reads as new ids
+                entry["index"] = {"X" + k: v for k, v in entry["index"].items()}
+            kept = json.dumps(state)
+            state_path.write_text(kept, encoding="utf-8")
+            prev = {"screening_lists": rows}
+            out, _ = headwind_cli._lane_screening(raw, prev, fake_getter)
+            self.assertEqual(out["screening"], [])
+            held = [r for r in out["screening_lists"] if r.get("error")]
+            self.assertTrue(held)
+            self.assertTrue(all("held as a change in the file" in r["error"] for r in held))
+            self.assertEqual(state_path.read_text(encoding="utf-8").count('"X'), kept.count('"X'))
+            with mock.patch.dict("os.environ", {"HEADWIND_REBASELINE": "EL"}):
+                out, _ = headwind_cli._lane_screening(raw, prev, fake_getter)
+            self.assertEqual([d for d in out["screening"] if d["list"] == "EL"], [])
+            el = next(r for r in out["screening_lists"] if r["id"] == "EL")
+            self.assertNotIn("error", el)
+            self.assertEqual(el["baseline_set_at"], json.loads(state_path.read_text(encoding="utf-8"))["lists"]["EL"]["baseline_set_at"])
+            self.assertTrue(any(r.get("error") for r in out["screening_lists"] if r["id"] != "EL"))   # only EL was released
+            with mock.patch.dict("os.environ", {"HEADWIND_REBASELINE": "EL-"}):
+                with self.assertRaises(ValueError):                                        # a misspelt list is an error
+                    headwind_cli._lane_screening(raw, prev, fake_getter)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class TestRetry(unittest.TestCase):
     def test_a_timeout_is_tried_once_more_and_a_refusal_is_not(self):
         class Resp:

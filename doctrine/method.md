@@ -142,8 +142,11 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   is reported. That is what a publisher issuing its entry ids anew, or renaming a field of its file, looks like. In
   the record to 9 Dec 2026 the largest true change in one reading was 2.5% of a list. A held list stays held until
   it is released by hand (the workflow's `rebaseline_lists`, or `HEADWIND_REBASELINE`): that run's reading becomes
-  the list's baseline and no change is reported against the reading before. The screening lists are not held this
-  way.
+  the list's baseline and no change is reported against the reading before. The screening lists (trade.gov's
+  Consolidated Screening List) are held the same way, list by list (17 Dec 2026): more than 25% of a list read as
+  added, removed, re-keyed or changed, with at least 10 entries moved, or a rise of more than 5 points in the share
+  with no type or no program (by at least 10 entries). The largest true change in one reading of a screening list
+  to 9 Dec 2026 was 5.4%.
 - **Countries** are attached only where a program names one country. Programs aimed at conduct
   (terrorism, narcotics, cyber) are left unplaced.
 - **Rules** are reported as the agency titled and described them. Dates come from the document's
