@@ -140,6 +140,8 @@ jobs:
       - name: Feed check
         id: check
         run: python tools/headwind.py check
+      - name: Lint the feed (kit linter: NaN and Infinity, schema, revision rules)
+        run: python doctrine/kit/tic.py lint site/data/feed.geojson --doctrine doctrine
       # Before this run's state is kept anywhere: a failure here stops the run, so the cache never holds a UN index
       # sha256 whose index the archive does not have, and the next run starts from the run before.
       - name: UN index to the private archive (kept out of the public state)
