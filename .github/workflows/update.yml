@@ -54,7 +54,7 @@ on:
         type: boolean
         default: false
       rebaseline_lists:
-        description: "Sanctions list ids (commas) held for a change in the publisher's file: take this run's reading as the new baseline, with no change reported."
+        description: "Sanctions or screening list ids (commas; screening ids as in the list table, e.g. DPL) held for a change in the publisher's file: take this run's reading as the new baseline, with no change reported."
         type: string
         default: ""
 permissions:

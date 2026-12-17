@@ -32,7 +32,14 @@ CSL_PAGE = "https://www.trade.gov/consolidated-screening-list"
 SKIP = {"SDN"}          # read from OFAC's own file by the sanctions lane
 MIN_ENTRIES = 3000      # the lists Headwind keeps held about 6,700 entries on 13 Nov 2026
 SHRINK_LIMIT = 0.5      # a list that loses more than half its entries is a broken import, not a delisting
-SHRINK_FLOOR = 20       # lists smaller than this may empty without failing the lane
+# A changed file is not a changed list (as sanctions.check_turnover). The largest true change in one reading of a
+# screening list to 9 Dec 2026 was 5.4% of it (the DPL on 30 Nov: 36 added, 33 removed, 17 re-keyed of 1,596), so a
+# reading that moves more than this share is the publisher's file changing. A small list (the ACN has 105 entries)
+# needs the floor: fewer entries moved than this never hold a list.
+TURNOVER_LIMIT = 0.25
+TURNOVER_FLOOR = 10
+UNSTATED_RISE = 0.05    # the share of entries with no type, or with no program, grew by more than this
+SHRINK_FLOOR = 20      # lists smaller than this may empty without failing the lane
 
 _SOURCE_RE = re.compile(r"^(?P<name>.*?)\s*\((?P<abbr>[A-Z][A-Z-]*)(?: List)?\)(?P<tail> List)?\s*-\s*(?P<pub>.+)$")
 _CC_RE = re.compile(r"^[A-Z]{2}$")
@@ -121,6 +128,39 @@ def check_size(lists: dict[str, dict], prev_lists: dict[str, dict] | None) -> No
         if before >= SHRINK_FLOOR and now < before * SHRINK_LIMIT:
             raise ValueError(f"screening list {abbr}: {now} entries against {before} before; "
                              "not reported as delistings")
+
+
+def _unstated(index: dict) -> dict[str, int]:
+    """How many entries the file gave no type, and how many no program."""
+    return {"no type": sum(1 for e in index.values() if e[0] in ("not stated", "unknown")),
+            "no program": sum(1 for e in index.values() if not e[1])}
+
+
+def check_turnover(abbr: str, prev_index: dict, index: dict, d: dict | None) -> None:
+    """Hold a reading of one list that differs from the one before by more than a list changes in a day.
+
+    When trade.gov issues the entry ids of a list anew or renames a field, every entry reads as removed and added,
+    or as changed to "not stated". The size checks pass, the false change would be published and the new reading
+    would become the baseline. So a reading in which more than TURNOVER_LIMIT of the list (and at least
+    TURNOVER_FLOOR entries) was added, removed, re-keyed or changed, or in which the share of entries without a
+    type or without a program grew by more than UNSTATED_RISE (by at least TURNOVER_FLOOR entries), raises
+    ValueError: the list keeps its last reading and shows the error. `d` is delta()'s result for the two readings.
+    A held list is released by hand (HEADWIND_REBASELINE, tools/headwind.py)."""
+    n = len(prev_index)
+    if not n:
+        return
+    if d:
+        moved = d["added"] + d["removed"] + d["rekeyed"] + d["changed"]
+        if moved >= TURNOVER_FLOOR and moved > n * TURNOVER_LIMIT:
+            raise ValueError(f"{abbr}: {moved} entries read as added, removed or changed against {n} in the "
+                             f"reading before; held as a change in the file, not reported as list changes")
+    before, now = _unstated(prev_index), _unstated(index)
+    for what in before:
+        if now[what] - before[what] >= TURNOVER_FLOOR and \
+                now[what] / max(1, len(index)) - before[what] / n > UNSTATED_RISE:
+            raise ValueError(f"{abbr}: {now[what]} of {len(index)} entries with {what} stated, against "
+                             f"{before[what]} of {n} before; held as a change in the file, not reported as list "
+                             f"changes")
 
 
 def _tally(index: dict, ids) -> tuple[dict, dict, dict]:
@@ -235,30 +275,47 @@ def delta(abbr: str, lst: dict, prev_index: dict, detected_at: str, prior_checke
     }
 
 
-def compare(lists: dict[str, dict], state: dict, now: str) -> tuple[list[dict], list[dict], dict]:
-    """Return (deltas, statuses, new_state). The first reading of the file only sets the baseline."""
+def compare(lists: dict[str, dict], state: dict, now: str, rebaseline: set | frozenset = frozenset(),
+            prev_status: dict | None = None) -> tuple[list[dict], list[dict], dict]:
+    """Return (deltas, statuses, new_state). The first reading of the file only sets the baseline.
+
+    A list whose reading check_turnover holds keeps its last reading in the state and its last status row (from
+    `prev_status`, the status rows of the run before by id), with the error on it. A list named in `rebaseline`
+    takes this reading as its new baseline and reports no change against the one before."""
     prev_lists = state.get("lists") or {}
     check_size(lists, prev_lists)
     had_baseline = bool(state.get("baseline_set_at"))
     baseline_set = state.get("baseline_set_at") or now
-    deltas, statuses = [], []
+    deltas, statuses, kept = [], [], {}
     history = {a: (old.get("added_history") or []) for a, old in prev_lists.items()}
     # A list that was known and is gone from the file is compared as an empty list.
     gone = {a: {**{k: old.get(k) for k in ("name", "publisher", "url")}, "source_last_updated": None, "index": {}}
             for a, old in prev_lists.items() if a not in lists}
+    released = {a for a in rebaseline if a in prev_lists}
     for abbr, lst in sorted({**lists, **gone}.items()):
-        if had_baseline and abbr in prev_lists:
+        if had_baseline and abbr in prev_lists and abbr not in released:
             d = delta(abbr, lst, prev_lists[abbr].get("index") or {}, now, state.get("checked_at"),
                       history.get(abbr), compare_names=state.get("name_format") == names.NAME_FORMAT)
+            try:
+                check_turnover(abbr, prev_lists[abbr].get("index") or {}, lst["index"], d)
+            except ValueError as exc:
+                old = prev_lists[abbr]
+                row = (prev_status or {}).get(abbr) or status(
+                    abbr, {**old, "index": old.get("index") or {}}, state.get("checked_at") or now,
+                    old.get("baseline_set_at") or baseline_set)
+                kept[abbr] = old
+                statuses.append({**row, "error": str(exc)[:300], "failed_at": now})
+                continue
             if d:
                 deltas.append(d)
                 history[abbr] = batches.remember(history.get(abbr), d["added"])
-        statuses.append(status(abbr, lst, now, (prev_lists.get(abbr) or {}).get("baseline_set_at") or
+        statuses.append(status(abbr, lst, now, now if abbr in released else (prev_lists.get(abbr) or {}).get("baseline_set_at") or
                                (baseline_set if abbr in prev_lists or not had_baseline else now)))
     new_state = {"checked_at": now, "baseline_set_at": baseline_set, "name_format": names.NAME_FORMAT,
-                 "lists": {s["id"]: {"name": s["name"], "publisher": s["publisher"], "url": s["url"],
-                                     "baseline_set_at": s["baseline_set_at"],
-                                     "added_history": history.get(s["id"]) or [],
-                                     "index": ({**lists, **gone})[s["id"]]["index"],
-                                     "entry_dates": entry_dates(({**lists, **gone})[s["id"]])} for s in statuses}}
+                 "lists": {s["id"]: kept[s["id"]] if s["id"] in kept else
+                           {"name": s["name"], "publisher": s["publisher"], "url": s["url"],
+                            "baseline_set_at": s["baseline_set_at"],
+                            "added_history": history.get(s["id"]) or [],
+                            "index": ({**lists, **gone})[s["id"]]["index"],
+                            "entry_dates": entry_dates(({**lists, **gone})[s["id"]])} for s in statuses}}
     return deltas, sorted(statuses, key=lambda s: -s["total"]), new_state
