@@ -140,8 +140,6 @@ jobs:
       - name: Feed check
         id: check
         run: python tools/headwind.py check
-      - name: Lint the feed (kit linter; NaN and Infinity, schema, revision rules)
-        run: python doctrine/kit/tic.py lint site/data/feed.geojson --doctrine doctrine
       # Before this run's state is kept anywhere: a failure here stops the run, so the cache never holds a UN index
       # sha256 whose index the archive does not have, and the next run starts from the run before.
       - name: UN index to the private archive (kept out of the public state)
@@ -183,6 +181,11 @@ jobs:
             sleep $((i * 15))
           done
           echo "::warning::history not committed this run; the next run logs these changes again from the last state"
+      # After the History step, which writes last_change into the feed (--fill-last-change); contract revision 2.2
+      # requires it on every item, so the linter can only pass on the feed as History leaves it. Still before the
+      # state is cached and before the deploy.
+      - name: Lint the feed (kit linter; NaN and Infinity, schema, revision rules)
+        run: python doctrine/kit/tic.py lint site/data/feed.geojson --doctrine doctrine
       - name: Keep this run's state for the next run
         uses: actions/cache/save@v6
         with:
