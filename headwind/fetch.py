@@ -20,6 +20,9 @@ from pathlib import Path
 from headwind import rawstore
 
 UA = os.environ.get("HEADWIND_UA", "Mozilla/5.0 (compatible; research-collector/1.0)")
+# api.eia.gov answers any User-Agent that begins "Mozilla/5.0" with an HTML "Access Denied" 403 from its edge
+# (measured 23 Dec 2026); a plain product token is served.
+EIA_UA = os.environ.get("HEADWIND_EIA_UA", "TIC-Headwind/1.0 (+https://headwind.theintelligence.company)")
 
 
 def now_utc() -> str:
@@ -83,11 +86,11 @@ def _read(req, timeout: float) -> bytes:
             time_left()
 
 
-def get(url: str, timeout: int = 60, wait: float = RETRY_WAIT) -> bytes:
+def get(url: str, timeout: int = 60, wait: float = RETRY_WAIT, ua: str | None = None) -> bytes:
     """Fetch a URL, trying once more after a short wait when the failure looks passing (EIA timed out on
     13 and 14 Nov 2026 and answered on the next try). Inside time_limit the whole of it, the retry included,
     ends with LaneTimeout when the lane's time is up."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": ua or UA, "Accept": "*/*"})
     try:
         return _read(req, timeout)
     except Exception as exc:  # noqa: BLE001

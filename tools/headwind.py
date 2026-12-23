@@ -104,7 +104,7 @@ def _eia_key() -> str:
 
 def _lane_energy(raw_dir, prev, getter):
     key = _eia_key()
-    base = getter or fetch.get
+    base = getter or (lambda url, timeout=60: fetch.get(url, timeout, ua=fetch.EIA_UA))
 
     def keyed(url, timeout=60):
         # EIA accepts the key only in the URL. Add it here so the recorded URL stays keyless,
