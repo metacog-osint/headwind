@@ -14,14 +14,19 @@ Headwind reports measurements. It states no probability and gives no investment 
 4. **World Food Programme** food prices by market, from the Humanitarian Data Exchange.
 5. **World Bank** World Development Indicators, as a slow baseline per country.
 6. **Federal Reserve, ECB and FAO** schedule pages, for the calendar.
-7. **US Treasury (OFAC)** SDN list, the **UN Security Council** consolidated list, the **EU**'s financial sanctions
-   list and the **UK Sanctions List**: changes between readings, as counts. Vessels are named.
+7. **Eight sanctions lists**: the **US Treasury (OFAC)** SDN list, the **UN Security Council** consolidated list, the **EU**'s
+   financial sanctions list, the **UK Sanctions List**, France's Registre national des gels, Canada's consolidated list,
+   Australia's Consolidated List (DFAT) and Japan's asset-freeze list (Ministry of Finance): changes between readings,
+   as counts. Vessels are named.
 8. **US Federal Register**: rules and proposed rules from BIS and OFAC, with the future dates they name.
 9. **trade.gov** Consolidated Screening List (every list but the SDN list): changes between readings, as counts.
 10. **US Geological Survey** Mineral Commodity Summaries: net import reliance and import sources by commodity,
     marked against the Final 2025 List of Critical Minerals and the EU Critical Raw Materials Act's lists; and world
     production and reserves by country, with each commodity's largest producer, top-three share, China's share and
     HHI (draft, 25 Nov 2026).
+11. **US tariff schedule** revisions (USITC) and tariff actions signed but not yet in the Federal Register (White House).
+12. **Courts**: US Supreme Court opinions and the dockets of the tariff-authority cases, UK Supreme Court judgments, and
+    Court of Justice of the European Union judgments (through the EU Publications Office and EUR-Lex).
 
 ## Release files
 
