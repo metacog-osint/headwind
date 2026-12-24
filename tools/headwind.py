@@ -542,10 +542,12 @@ def _lane_sanctions(raw_dir, prev, getter):
     state_path.write_text(json.dumps(_split_private_indexes(new_state, state_path.parent), separators=(",", ":")) + "\n",
                           encoding="utf-8", newline="\n")
     failed = tuple(e.split(":", 1)[0] for e in errors)
+    ship_dates = {k: v.get("vessel_dates") or {} for k, v in new_state.items()}
     cross, table = sanctions.vessel_crosslist({k: v.get("index") or {} for k, v in new_state.items()},
-                                              stale=tuple(l for l in failed if l in new_state))
+                                              stale=tuple(l for l in failed if l in new_state),
+                                              vessel_dates=ship_dates)
     cross["checked_at"] = now
-    lead = sanctions.cross_list_lead(table, {k: v.get("vessel_dates") or {} for k, v in new_state.items()}, now)
+    lead = sanctions.cross_list_lead(table, ship_dates, now)
     for d in deltas:
         sanctions.mark_also_on(d, table)
     return {"sanctions": sanctions.roll(prev.get("sanctions") or [], deltas, now), "sanctions_lists": lists,
@@ -1080,7 +1082,11 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
             "note": ("Ships on the OFAC SDN list, the UK Sanctions List, France's asset-freeze register and Canada's "
                      "consolidated list, matched by IMO "
                      "number. Each list's own "
-                     "entry ids, name and flag. Owners are not given. Ships without an IMO number are counted only."),
+                     "entry ids, name and flag; the programmes or regimes of those entries (programmes); and the "
+                     "earliest listing date the list gives for them (listed_on: the entry's Created date in OFAC's "
+                     "advanced XML, the UK's DateDesignated, Canada's DateOfListing, the notice date in Japan's ship "
+                     "file). France's and Australia's files give no date, so their listed_on is null. Owners are not "
+                     "given. Ships without an IMO number are counted only."),
             "sources": {l: {"name": sanctions.LISTS[l]["name"], "url": sanctions.LISTS[l]["url"]}
                         for l in sanctions.VESSEL_LISTS},
             "summary": snap.get("vessel_crosslist") or {},
