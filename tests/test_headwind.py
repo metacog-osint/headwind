@@ -796,11 +796,34 @@ class TestVesselCrosslist(unittest.TestCase):
                                                                      "australia-dfat": 0, "japan-mof": 0}))
         r = next(r for r in t if r["imo"] == "7303803")
         self.assertEqual(r["on"]["ofac-sdn"], {"ids": ["23730"], "name": "AN SAN 1",
-                                               "flag": "Democratic People's Republic of Korea"})
+                                               "flag": "Democratic People's Republic of Korea",
+                                               "programmes": ["DPRK4"], "listed_on": None})
         self.assertEqual((r["on"]["uk-sanctions"]["ids"], r["on"]["uk-sanctions"]["name"]), (["DPR0097"], "An San 1"))
+        self.assertEqual(r["on"]["uk-sanctions"]["programmes"], ["Democratic People's Republic of Korea"])
         s2, _ = sanctions.vessel_crosslist({"ofac-sdn": ofac}, stale=("uk-sanctions",))
         self.assertEqual((s2["on_both"], s2["read"]["uk-sanctions"], s2["from_earlier_run"]),
                          (0, False, ["uk-sanctions"]))
+
+    def test_programmes_and_listing_date(self):
+        ofac, _ = self.indexes()
+        dates = {}
+        _, uk = sanctions.parse_uk_xml((FIX / "crosslist_uk.xml").read_bytes(), dates)
+        day = dates.get("DPR0097")
+        self.assertRegex(day or "", r"^\d{4}-\d{2}-\d{2}$")       # the UK file's own DateDesignated
+        _, t = sanctions.vessel_crosslist({"ofac-sdn": ofac, "uk-sanctions": uk},
+                                          vessel_dates={"uk-sanctions": dates,
+                                                        "ofac-sdn": {"23730": "2019-01-02", "x": "2001-01-01"}})
+        r = next(r for r in t if r["imo"] == "7303803")
+        self.assertEqual((r["on"]["uk-sanctions"]["listed_on"], r["on"]["ofac-sdn"]["listed_on"]), (day, "2019-01-02"))
+        # the earliest date of a list's entries for one IMO number, and programmes merged without repeats
+        two = {"1": ["vessel", ["B", "A"], {"name": "X", "imo": "9179842"}],
+               "2": ["vessel", ["A"], {"name": "X", "imo": "9179842"}]}
+        _, t = sanctions.vessel_crosslist({"ofac-sdn": two}, vessel_dates={"ofac-sdn": {"1": "2024-03-01", "2": "2023-01-05"}})
+        self.assertEqual((t[0]["on"]["ofac-sdn"]["programmes"], t[0]["on"]["ofac-sdn"]["listed_on"]),
+                         (["A", "B"], "2023-01-05"))
+        # a list with no dates file (France, Australia) gives null
+        _, t = sanctions.vessel_crosslist({"ofac-sdn": two})
+        self.assertIsNone(t[0]["on"]["ofac-sdn"]["listed_on"])
 
     def test_also_on_in_a_change_and_the_feed(self):
         ofac, uk = self.indexes()
@@ -821,6 +844,11 @@ class TestVesselCrosslist(unittest.TestCase):
             self.assertIn("data/vessels.json", files)
             doc = json.loads((Path(tmp) / "site" / "data" / "vessels.json").read_text(encoding="utf-8"))
             self.assertEqual(len(doc["vessels"]), snap["vessel_crosslist"]["imo_numbers"])
+            for v in doc["vessels"]:
+                for rec in v["on"].values():
+                    self.assertIsInstance(rec["programmes"], list)
+                    self.assertIn("listed_on", rec)
+            self.assertIn("listed_on", doc["note"])
             page = json.loads((Path(tmp) / "site" / "data" / "snapshot.json").read_text(encoding="utf-8"))
             self.assertNotIn("vessel_table", page)
 
@@ -900,7 +928,8 @@ class TestFrance(unittest.TestCase):
         s, t = sanctions.vessel_crosslist({"ofac-sdn": ofac, "uk-sanctions": uk, "france-gels": fr})
         r = next(r for r in t if r["imo"] == "7303803")
         self.assertEqual(sorted(r["on"]), ["france-gels", "ofac-sdn", "uk-sanctions"])
-        self.assertEqual(r["on"]["france-gels"], {"ids": ["2205"], "name": "AN SAN 1", "flag": None})
+        self.assertEqual({k: r["on"]["france-gels"][k] for k in ("ids", "name", "flag", "listed_on")},
+                         {"ids": ["2205"], "name": "AN SAN 1", "flag": None, "listed_on": None})
         self.assertEqual((s["on_both"], s["combos"]["france-gels+ofac-sdn+uk-sanctions"]), (1, 1))
         self.assertGreaterEqual(s["on_two_or_more"], 1)
 

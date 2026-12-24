@@ -1133,13 +1133,16 @@ NAMED_LISTS = ("ofac-sdn", "eu-fsf", "uk-sanctions", "france-gels", "canada-sema
 VESSEL_LISTS = ("ofac-sdn", "uk-sanctions", "france-gels", "canada-sema", "australia-dfat", "japan-mof")
 
 
-def vessel_crosslist(indexes: dict[str, dict], stale: tuple = ()) -> tuple[dict, list[dict]]:
+def vessel_crosslist(indexes: dict[str, dict], stale: tuple = (),
+                     vessel_dates: dict[str, dict] | None = None) -> tuple[dict, list[dict]]:
     """Ships by IMO number across the lists that carry them: (summary, one record per IMO number).
 
     A record gives, for each list the ship is on, the entry ids and the name and flag that list gives (the
-    two lists often spell a name differently, and one ship can hold more than one entry on a list). Ships
-    with no IMO number cannot be matched and are only counted. `stale` names lists whose index is the one
-    kept from an earlier run because this run could not read them."""
+    two lists often spell a name differently, and one ship can hold more than one entry on a list), the
+    programmes or regimes of those entries as Headwind reads them (`programmes`), and the earliest listing date
+    the list gives for them (`listed_on`, from `vessel_dates`; null for a list whose file gives no date, see
+    DATED_VESSEL_LISTS). Ships with no IMO number cannot be matched and are only counted. `stale` names lists
+    whose index is the one kept from an earlier run because this run could not read them."""
     by_imo: dict[str, dict] = {}
     no_imo: Counter = Counter()
     for list_id in VESSEL_LISTS:
@@ -1151,8 +1154,15 @@ def vessel_crosslist(indexes: dict[str, dict], stale: tuple = ()) -> tuple[dict,
                 no_imo[list_id] += 1
                 continue
             on = by_imo.setdefault(det["imo"], {"imo": det["imo"], "on": {}})["on"]
-            rec = on.setdefault(list_id, {"ids": [], "name": det.get("name"), "flag": det.get("flag")})
+            rec = on.setdefault(list_id, {"ids": [], "name": det.get("name"), "flag": det.get("flag"),
+                                          "programmes": [], "listed_on": None})
             rec["ids"].append(i)
+            for g in (e[1] if len(e) > 1 and isinstance(e[1], list) else []):
+                if isinstance(g, str) and g and g not in rec["programmes"]:
+                    rec["programmes"].append(g)
+            day = ((vessel_dates or {}).get(list_id) or {}).get(i)
+            if day and (rec["listed_on"] is None or day < rec["listed_on"]):
+                rec["listed_on"] = day
     combos: Counter = Counter("+".join(sorted(r["on"])) for r in by_imo.values())
     # on_both keeps its meaning from before France was added (Wake reads it): on the OFAC and UK lists, whatever else.
     summary = {"lists": list(VESSEL_LISTS), "imo_numbers": len(by_imo),
@@ -1166,6 +1176,7 @@ def vessel_crosslist(indexes: dict[str, dict], stale: tuple = ()) -> tuple[dict,
     for r in table:
         for rec in r["on"].values():
             rec["ids"].sort()
+            rec["programmes"].sort()
     return summary, table
 
 
