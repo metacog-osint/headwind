@@ -164,6 +164,8 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **Ships across lists (15 Nov 2026).** After every reading, ships on the OFAC SDN list and the UK Sanctions
   List are matched by IMO number: how many numbers are on both, on one only, and how many entries give no
   number. `vessels.json` lists every number with each list's entry ids, name and flag (owners left out). A
+  list's record also gives, since 24 Dec 2026, the programmes or regimes of those entries and the earliest
+  listing date the list gives for them (`listed_on`; null for France and Australia, whose files give none). A
   ship named in a change carries the other list that holds its number after that reading ("also on"). Names
   are not matched, because the lists spell them differently (AN SAN 1 and An San 1, IMO 7303803). This adds
   a table; it changes no count, so the method version stays `headwind-1.5`.
