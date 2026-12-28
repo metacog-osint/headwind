@@ -1116,7 +1116,8 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
     if src_dir.exists():
         for p in sorted(src_dir.rglob("*")):
             if p.is_file():
-                files[p.relative_to(src_dir).as_posix()] = p.read_text(encoding="utf-8")
+                files[p.relative_to(src_dir).as_posix()] = (p.read_bytes() if p.suffix == ".png"
+                                                            else p.read_text(encoding="utf-8"))
     # The entity export's sources, licences and changes, list by list, from the table the export credits them from.
     if "index.html" in files:
         files["index.html"] = files["index.html"].replace(FTM_SOURCES, ftm.sources_html(snap.get("screening_lists")))
@@ -1126,7 +1127,10 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
     for rel, text in files.items():
         dest = out_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text, encoding="utf-8", newline="\n")
+        if isinstance(text, bytes):
+            dest.write_bytes(text)
+        else:
+            dest.write_text(text, encoding="utf-8", newline="\n")
     # Subscribable feeds (kit 0.6.36): Atom and JSON Feed of every item, one pair for the anomalies and one per kind
     # of item (the second part of its id), under site/feeds/.
     from tic_doctrine import feeds as tic_feeds
