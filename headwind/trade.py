@@ -2,7 +2,7 @@
 
 Monthly general imports (customs value, US dollars, `GEN_VAL_MO`) by HS code and country of origin, for a set of HS
 codes that stand for minerals on the Final 2025 List of Critical Minerals (`minerals.CRITICAL_2025`). One request per
-code, the last 25 months. For each code: the newest month, imports in the last 12 months and the 12 before, the
+code, the last 27 months. For each code: the newest month, imports in the last 12 months and the 12 before, the
 change between them, the leading source countries and their shares, and China's share in both windows.
 
 Context like the USGS figures, not feed items: there is no anomaly test here. The HS codes are Headwind's choice
@@ -23,7 +23,7 @@ import urllib.parse
 
 API = "https://api.census.gov/data/timeseries/intltrade/imports/hs"
 NOTICE = "This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau."
-MONTHS = 25
+MONTHS = 27          # the 24 months compared, the two or so before the newest release, and one to spare
 TOP = 5
 
 # HS code -> the list minerals it stands for, and a word the Census Bureau's own short description must carry.
