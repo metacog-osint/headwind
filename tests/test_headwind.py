@@ -1563,6 +1563,27 @@ class TestTrade(unittest.TestCase):
         with self.assertRaises(ValueError):
             trade.parse(b'{"error": "bad"}')
 
+    def test_the_year_before_is_read_whole_at_a_month_start(self):
+        # Early in a month the newest figures are three calendar months back: October's on 1 January.
+        def getter(url, timeout=60):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            start, rows, month = q["time"][0].split()[-1], [], "2026-10"
+            while month >= start:
+                rows += [[c, n, "100", trade.CODES[q["I_COMMODITY"][0]]["expect"], q["I_COMMODITY"][0], month]
+                         for c, n in (("-", "TOTAL FOR ALL COUNTRIES"), ("5700", "CHINA"))]
+                month = trade.month_back(month, 1)
+            return json.dumps([["CTY_CODE", "CTY_NAME", "GEN_VAL_MO", "I_COMMODITY_SDESC", "I_COMMODITY", "time"]] + rows).encode()
+
+        class Day(date):
+            @classmethod
+            def today(cls):
+                return cls(2027, 1, 1)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(headwind_cli, "date", Day):
+            result, _ = headwind_cli._lane_trade(Path(d) / "raw", {}, getter)
+        codes = result["mineral_trade"]["codes"]
+        self.assertEqual(len(codes), len(trade.CODES))
+        self.assertTrue(all(c["change_pct"] == 0.0 and c["china_share_prior_pct"] == 100.0 for c in codes), codes[0])
+
     def test_every_code_stands_for_list_minerals(self):
         names = {n.lower() for n in minerals.CRITICAL_2025}
         for code, meta in trade.CODES.items():
