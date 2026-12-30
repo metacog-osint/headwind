@@ -27,7 +27,7 @@ It reports measurements and records. It states no probability and gives no inves
 | Energy | EIA spot prices for Brent, WTI and Henry Hub, from EIA's own API | Trading days, a day or two late | Same, with a 5% floor |
 | Food indices | FAO Food Price Index and five sub-indices | Monthly | 1-month change against 120 prior monthly changes |
 | Fertilizers and critical-list metals (since 16 Nov 2026, `headwind-1.10`) | World Bank Commodity Price Data (the Pink Sheet), monthly prices in nominal US dollars: phosphate rock, DAP, TSP, urea, potassium chloride; aluminum, copper, lead, tin, nickel, zinc, platinum, silver | Monthly, on the second business day of the next month | 1-month change against the series' own 120 prior monthly changes, 3% floor (phosphate rock 10%) |
-| Local food prices | WFP prices by market, from the Humanitarian Data Exchange | Monthly, one to three months late | Median 3-month change across a country's price series, against its own 60 prior medians |
+| Local food prices | WFP prices by market, from the Humanitarian Data Exchange | Monthly, one to three months late | Median 3-month change across a country's price series, against its own 60 prior medians. The number of markets is of those priced in both months (since `headwind-1.13`, 30 Dec 2026) |
 | Country baseline | World Bank World Development Indicators | Annual | No anomaly test; context only, in `data/baseline.json` |
 | Calendar | Federal Reserve, ECB and FAO schedule pages | As published | Dates for Verdict's calendar, in `data/events.json` |
 | Sanctions lists | OFAC SDN list (`sdn.csv`; entry dates from `sdn_advanced.zip`); UN Security Council consolidated list (XML); the EU's Financial Sanctions Files (XML); the UK Sanctions List (XML); since 16 Nov 2026 France's Registre national des gels (JSON) and Canada's Consolidated Canadian Autonomous Sanctions List (XML); since 19 Nov 2026 Australia's Consolidated List (xlsx) and Japan's asset-freeze list (CSV, with its ship file) | As the publishers update them | Entries added and removed since Headwind's last reading, by type and program; a change is scored by its designation batches (below) |
@@ -214,6 +214,9 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
   gives no flag), designation batches from the dates of listing. Countries come from the regime; the Ukraine
   regulations are placed on Russia only, as the EU's Ukraine regime is; JVCFOR (corrupt foreign officials), Hamas
   Terrorist Attacks and Extremist Settler Violence are conduct regimes and left unplaced.
+- **Type** (`headwind-1.13`, 30 Dec 2026). A record with a last or a given name and no entity name is an individual.
+  Eight records of the Myanmar regulations hold a single space as the last name; until this version they were counted as
+  entities with no name. The first reading that has them right does not report them as changed.
 - **Layout.** Canada renamed every field between its June and August 2026 files (Country to Country-Pays). A file
   with none of the expected fields fails the list, keeping the reading before; it is never read as delistings.
 
