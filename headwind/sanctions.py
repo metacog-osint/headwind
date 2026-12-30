@@ -603,7 +603,8 @@ def parse_canada_xml(body: bytes, dates: dict | None = None,
     for r in recs:
         key = canada_key(r)
         imo = (r.findtext("ShipIMONumber-NumeroOMIDuNavire") or "").strip()
-        named = (r.findtext("LastName-NomDeFamille") or r.findtext("GivenName-Prenom") or "").strip()
+        # Each field on its own: a few records hold a single space as the last name, with the name in the given one.
+        named = any((r.findtext(t) or "").strip() for t in ("LastName-NomDeFamille", "GivenName-Prenom"))
         if imo:
             kind = "vessel"
         elif named and not (r.findtext("EntityOrShip-EntiteOuNavire") or "").strip():
@@ -659,6 +660,15 @@ def apply_renumbering(prev_index: dict, pairs: list[tuple]) -> dict:
     for old, new in pairs:
         out[new] = out.pop(old)
     return out
+
+
+def canada_unnamed(prev_index: dict, index: dict) -> dict:
+    """The earlier reading with each record it kept as an entity without a name, and that this reading gives as a named
+    person, taken from this reading. Until headwind-1.13 a record whose last name is a single space was kept that way;
+    reading it right is Headwind's correction and not a change on Canada's list."""
+    fix = {k for k, e in prev_index.items() if e[0] == "entity" and nm.entry(prev_index, k) is None
+           and k in index and index[k][0] == "individual" and nm.entry(index, k) and index[k][1] == e[1]}
+    return {k: index[k] if k in fix else e for k, e in prev_index.items()}
 
 
 AU_TYPE = {"Individual": "individual", "Entity": "entity", "Vessel": "vessel"}

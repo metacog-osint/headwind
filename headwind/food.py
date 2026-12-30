@@ -33,6 +33,7 @@ FAO_HORIZON, FAO_WINDOW, FAO_FLOOR = 1, 120, 2.0       # one month against ten y
 WFP_HORIZON, WFP_WINDOW, WFP_FLOOR = 3, 60, 10.0       # three months against five years; at least 10%
 WFP_MIN_SERIES = 5
 RUN_COUNTS = "level"    # what rise_run counts since headwind-1.11: months the price level rose (a kept reading says so)
+MARKETS_COUNT = "series"     # `markets` counts the markets behind the reading (before headwind-1.13: any the file held)
 WFP_STALE_MONTHS = 4
 IFPA_METHOD = "fao-sdg-2c1"   # a kept reading without fao_ifpa is from before the indicator: read its file again
 # WFP's files also carry exchange rates by market ("Exchange rate" or "Exchange rate (unofficial)", local currency
@@ -235,10 +236,16 @@ def ifpa_summary(monthly: dict, period: str, min_series: int = WFP_MIN_SERIES) -
     }
 
 
+def _markets_behind(monthly: dict, period: str) -> int:
+    """How many markets carry the series behind a reading: those priced in `period` and WFP_HORIZON months before."""
+    prev = _shift(period, WFP_HORIZON)
+    return len({k[0] for k, m in monthly.items() if period in m and prev in m})
+
+
 def measure_wfp(csv_text: str, today_period: str) -> dict | None:
     """One country's food reading from its WFP price file, or None when it holds too few series. Exchange-rate
     rows are left out (since headwind-1.6); measure_wfp_fx reads them."""
-    monthly, markets, _ = _monthly(csv_text, lambda r: not is_fx_row(r))
+    monthly, _, _ = _monthly(csv_text, lambda r: not is_fx_row(r))
     if not monthly:
         return None
     got = _median_reading(monthly, WFP_HORIZON, WFP_WINDOW, WFP_FLOOR, WFP_MIN_SERIES, rank_run=True)
@@ -249,12 +256,13 @@ def measure_wfp(csv_text: str, today_period: str) -> dict | None:
     months_old = _months_old(period, today_period)
     stale = months_old > WFP_STALE_MONTHS
     return {
-        "period": period, "median_change_pct": round(pct, 1), "series": n, "markets": len(markets),
+        "period": period, "median_change_pct": round(pct, 1), "series": n,
+        "markets": _markets_behind(monthly, period),
         "share_rising": round(up_share, 2), "z": sc["z"], "baseline_n": sc["baseline_n"],
         "flag_rate": sc["flag_rate"], "expected": sc.get("expected"), "exceedance": sc.get("exceedance"),
         "months_old": months_old, "stale": stale,
         "rules": sc.get("rules", []), "rise_run": sc.get("rise_run"), "rank_share_above": sc.get("rank_share_above"),
-        "run_counts": RUN_COUNTS,
+        "run_counts": RUN_COUNTS, "markets_count": MARKETS_COUNT,
         "fao_ifpa": ifpa_summary(monthly, period),
         "anomaly": bool(sc["anomaly"] and not stale),
     }

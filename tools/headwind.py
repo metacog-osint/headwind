@@ -213,11 +213,12 @@ def _lane_wfp(raw_dir, prev, getter):
         # test (15 Nov 2026) has no split_months, and one from before headwind-1.10 has no rank and run rules
         # (Sudan's file, unchanged on HDX since 15 Nov, kept its old reading on the live feed until 18 Nov); one
         # from before headwind-1.11 counted its run over the changes, not the price level; one from before
-        # headwind-1.12 has no FAO indicator (fao_ifpa): read the file again once.
+        # headwind-1.12 has no FAO indicator (fao_ifpa); one from before headwind-1.13 counted every market the file
+        # ever held: read the file again once.
         fresh_fx = "market_fx" in cached and (not cached["market_fx"] or "split_months" in cached["market_fx"]) \
             if cached else False
         fresh_rules = bool(cached) and "rules" in cached and cached.get("run_counts") == food.RUN_COUNTS \
-            and "fao_ifpa" in cached
+            and "fao_ifpa" in cached and cached.get("markets_count") == food.MARKETS_COUNT
         if cached and cached.get("hdx_last_modified") == res["last_modified"] and fresh_fx and fresh_rules:
             m = {k: cached[k] for k in cached if k not in ("country", "iso3", "dataset", "hdx_last_modified")}
             for part in (m, m.get("market_fx")):
@@ -487,6 +488,7 @@ def _lane_sanctions(raw_dir, prev, getter):
         ca_names = dict(_CA_NAMES) if list_id == "canada-sema" else None
         renumbered = []
         if old.get("index") and ca_names is not None:
+            old = {**old, "index": sanctions.canada_unnamed(old["index"], index)}
             renumbered = sanctions.canada_renumbered(old["index"], index, old.get("names"), ca_names)
             if renumbered:
                 old = {**old, "index": sanctions.apply_renumbering(old["index"], renumbered)}

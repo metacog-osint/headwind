@@ -466,7 +466,7 @@ class TestWfpCache(unittest.TestCase):
     def test_a_current_reading_is_kept(self):
         kept = {"period": "2026-10", "median_change_pct": 1.0, "series": 3, "markets": 1, "share_rising": 0.5,
                 "z": 0.1, "baseline_n": 60, "flag_rate": 0.0, "months_old": 1, "stale": False, "anomaly": False,
-                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "fao_ifpa": None,
+                "rules": [], "rise_run": 0, "rank_share_above": 0.5, "run_counts": "level", "fao_ifpa": None, "markets_count": "series",
                 "market_fx": None}
         got, fetched = self._run(kept)
         self.assertEqual((fetched, got["median_change_pct"]), ([], 1.0))
