@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     # The collection ends itself within about 12 minutes (tools/headwind.py, COLLECT_LIMIT: a lane out of time fails
     # and keeps its last good copy), so the job limit is a backstop that leaves the later steps their time.
-    timeout-minutes: 25
+    timeout-minutes: 75  # a run takes under 25; the rest is for the archive steps' wait for GitHub's request limit
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -140,9 +140,13 @@ jobs:
       - name: Feed check
         id: check
         run: python tools/headwind.py check
-      # Before this run's state is kept anywhere: a failure here stops the run, so the cache never holds a UN index
-      # sha256 whose index the archive does not have, and the next run starts from the run before.
+      # Before this run's state is kept anywhere. The deploy does not need this step, so a failure here does not stop
+      # it. The run's state (cache and release) and its history commit are then left out, so neither ever holds a UN
+      # index sha256 whose index the archive does not have, and the next run starts from the run before and finds the
+      # same changes again. The last archive step turns the run red.
       - name: UN index to the private archive (kept out of the public state)
+        id: un_index
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.TIC_ARCHIVE_TOKEN }}
         run: |
@@ -159,6 +163,8 @@ jobs:
       # changed line in the log, not the reading before ended.
       - name: History (history/, and site/data/ended.geojson)
         id: history
+        env:
+          UN_INDEX: ${{ steps.un_index.outcome }}
         run: |
           git fetch -q --depth=1 origin main && git checkout --no-overlay -q FETCH_HEAD -- history 2>/dev/null \
             || echo "::warning::could not take history/ from main's tip; using this checkout's"
@@ -169,6 +175,9 @@ jobs:
           python doctrine/kit/tic.py history site/data/feed.geojson --dir history --ended site/data/ended.geojson \
             --reading-key data_as_of --fill-last-change --log-edits \
             || { echo "::warning::history step failed; this run is missing from history/"; exit 0; }
+          if [ "$UN_INDEX" != "success" ]; then
+            echo "::warning::the UN index did not reach the private archive, so history/ is not committed; the next run logs these changes"; exit 0
+          fi
           git config user.name "headwind-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           stamp="history: $(date -u +%Y-%m-%dT%H:%MZ)"
@@ -187,6 +196,7 @@ jobs:
       - name: Lint the feed (kit linter; NaN and Infinity, schema, revision rules)
         run: python doctrine/kit/tic.py lint site/data/feed.geojson --doctrine doctrine
       - name: Keep this run's state for the next run
+        if: steps.un_index.outcome == 'success'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -220,6 +230,7 @@ jobs:
       # versions that went to `state-YYYY-qN` stay there; new ones go only to the private archive (lanes state and
       # site, the steps below), which keeps every run's version.
       - name: Second copy of the state in the release (public, like the repository)
+        if: steps.un_index.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -277,6 +288,7 @@ jobs:
           GH_TOKEN: ${{ secrets.TIC_ARCHIVE_TOKEN }}
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
+          TIC_ARCHIVE_RATE_WAIT: "2700"   # seconds; the site is already deployed, so wait for the request limit
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::secret TIC_ARCHIVE_TOKEN is not set, so nothing went to the private archive"; exit 1
@@ -304,11 +316,17 @@ jobs:
           HISTORY: ${{ steps.history.outcome }}
           CHECKED: ${{ steps.check.outcome }}
           DEPLOYED: ${{ steps.deploy.outputs.deployed }}
+          UN_INDEX: ${{ steps.un_index.outcome }}
+          TIC_ARCHIVE_RATE_WAIT: "2700"
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::secret TIC_ARCHIVE_TOKEN is not set, so history/, the run state and site/ did not reach the private archive"; exit 1
           fi
           failed=0
+          if [ "$UN_INDEX" = "failure" ]; then
+            echo "::error::un-index: the UN index did not reach the private archive, so this run's state and history were not kept"
+            failed=1
+          fi
           if [ "$HISTORY" = "success" ]; then
             if python tools/tic_archive.py put --program headwind --lane history --src history; then
               echo "history_archived=true" >> "$GITHUB_OUTPUT"
