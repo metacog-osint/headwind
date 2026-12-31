@@ -64,6 +64,23 @@ it (z +2.4; the trending, fat-tailed baseline put the line at +67.6%); six of 17
 never tripped z in their baselines. Currencies and energy keep z alone. Items carry `rules` (which fired) and
 `rise_run`, and `flag_rate` counts all three rules on the baseline's own readings.
 
+**A new unit is not a move (`headwind-1.14`, 30 Dec 2026).** When a source's file changes the unit or currency its
+figures are in, the change looks like a very large move. Such a change is held back: the item stays, says so, gives
+no change (`held_ratio` has the size) and is never an anomaly, and the month is left out of every later baseline.
+The limit is 5 times the earlier level, or a fifth of it (`stats.UNIT_JUMP`), and what it covers differs by reading:
+
+- **Local food prices:** both ways, on the median three-month change. In WFP's files for the 18 watched countries that
+  have one, that change is 0.40 to 2.64 times in 4,456 country-months, so 5 has never been met by real prices.
+- **Official exchange rates:** only a fall in units per US dollar, which is what zeros cut from a currency look like.
+  A rise is never held back, because a devaluation can be that large: Lebanon's official rate rose 9.9 times in
+  February 2023. The World Bank's bolivar falls to a tenth and then to under a fifth in July and August 2024.
+- **Market exchange rates:** a fall in the same way. A rise is held back only when the food prices in the same file
+  jump in the same month. These rates have moved 0.50 to 1.93 times in a month (885 country-months, 8 countries).
+
+FAO's indicator leaves out any growth rate whose two prices are in different units. The ECB gives a new currency its
+own code, so the daily rates need no such rule. A change of unit smaller than the limit is not caught, nor is one the
+publisher spreads over months: the bolivar also falls by 3 to 40% a month from August 2021 to May 2024.
+
 **What `run` counts (`headwind-1.11`, 9 Dec 2026).** A month counts as a rise when the price level is above the
 month before: for an FAO index, the index itself; for a country's local food prices, the median one-month change
 across the market-and-commodity series priced in both months (at least five), above zero. A fall, no change or a

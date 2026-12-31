@@ -20,7 +20,7 @@ from tic_doctrine import CONTRACT, __version__ as KIT_VERSION, geo  # noqa: E402
 from . import batches, cjeu, contract21, controls, food, inspection, markets, pinksheet, scotus, stats, tariffs, uksc, unpress  # noqa: E402
 
 SITE = "https://headwind.theintelligence.company"
-METHOD = "headwind-1.13"
+METHOD = "headwind-1.14"
 DELTA_DAYS = 7       # a list change stays in the feed this long after Headwind saw it
 RULE_DAYS = 14       # a Federal Register document stays in the feed this long after publication
 LANGUAGE_KEY = "https://github.com/metacog-osint/tic-doctrine/blob/main/docs/language-key.md"
@@ -356,6 +356,20 @@ def _month_end_by(period: str, generated: str, published: str | None = None) -> 
 
 def _z_text(z) -> str:
     return "no baseline yet" if z is None else f"z {z:+.1f}"
+
+
+def _held_text(h: dict, what: str, before: str, why: str) -> str:
+    """What a held-back reading says in place of its change (stats.UNIT_JUMP)."""
+    q = h["ratio"]
+    size = f"{q:,.0f} times" if q >= 1 else f"about 1/{1 / q:,.0f} of"
+    return (f"{what} is {size} {before}. {why}, so Headwind gives no change, does not mark the reading and leaves "
+            f"the month out of the usual range.")
+
+
+FOOD_HELD = ("A move that large in at least half of the price series at once is more likely a new unit or currency in "
+             "the file than a change in prices")
+RATE_HELD = ("A move that large is more likely a new unit, such as zeros cut from the currency, than a change in the "
+             "currency's value")
 
 
 def _ifpa_text(w: dict) -> str:
@@ -1202,10 +1216,15 @@ def live_features(snapshot: dict) -> list[dict]:
             continue        # the page lists it with its newest month
         cc = o["country"]
         name = geo.name(cc) or cc
+        h = o.get("held")
         feats.append(_observation(
             f"headwind:fxofficial:{cc}",
+            f"{name}: official exchange rate change held back for {o['period']}" if h else
             f"{name}: official exchange rate {abs(o['change_pct']):.1f}% {o['direction']} against the US dollar "
             f"in {o['period']} ({_z_text(o['z'])})",
+            f"Monthly average official rate {o['per_usd']:g} per US dollar in {o['period']}, against "
+            f"{o['prior_per_usd']:g} in {o['prior_period']}. "
+            + _held_text(h, "The rate", "the month before", RATE_HELD) + " World Bank Global Economic Monitor." if h else
             f"Monthly average official rate {o['per_usd']:g} per US dollar in {o['period']}, against "
             f"{o['prior_per_usd']:g} in {o['prior_period']}. Measured against the country's own {o['baseline_n']} "
             f"earlier monthly changes. World Bank Global Economic Monitor.",
@@ -1213,7 +1232,8 @@ def live_features(snapshot: dict) -> list[dict]:
             valid_until=valid_until, countries=[cc], ncf=["provide_funding_liquidity", "provide_capital_markets"],
             requirement_ids=["HW-PIR-4"],
             measures={"per_usd": o["per_usd"], "change_pct": o["change_pct"], "z": o["z"],
-                      "baseline_n": o["baseline_n"], "flag_rate": o.get("flag_rate")},
+                      "baseline_n": o["baseline_n"], "flag_rate": o.get("flag_rate"),
+                      **({"held_ratio": h["ratio"]} if h else {})},
             anchor="countries", source=SRC_GEM, indicator_id="HW-IND-4",
             baseline_ref=f"rolling: the country's own {markets.GEM_WINDOW} prior monthly changes; anomaly at "
                          f"|z| >= {stats.Z_ANOMALY:g} and a move of at least {markets.GEM_FLOOR:g}%",
@@ -1229,11 +1249,15 @@ def live_features(snapshot: dict) -> list[dict]:
         kind = "unofficial market" if w.get("unofficial") else "market"
         level = (f"rates from {w['per_usd_low']:g} to {w['per_usd_high']:g} per US dollar, too far apart to be one "
                  f"market" if w.get("split") else f"median rate {w['per_usd_median']:g} per US dollar")
+        h = w.get("held")
         feats.append(_observation(
             f"headwind:fxmarket:{cc}",
+            f"{name}: {kind} exchange rate change held back for {w['period']}" if h else
             f"{name}: {kind} exchange rate {abs(w['median_change_pct']):.1f}% {w['direction']} against the US dollar "
             f"in {w['period']}, median of {w['markets']} market{'s' if w['markets'] != 1 else ''} "
             f"({_z_text(w['z'])})",
+            f"Exchange rates in {w['markets']} market{'s' if w['markets'] != 1 else ''} as WFP collected them ({', '.join(w.get('labels') or [])}), "
+            f"{w['period']}: {level}. " + _held_text(h, "The median rate", "the month before", RATE_HELD) if h else
             f"Median one-month change to {w['period']} across {w['markets']} markets' exchange rates as WFP "
             f"collected them ({', '.join(w.get('labels') or [])}); {level}. Judged against the country's own "
             f"{w['baseline_n']} earlier medians.",
@@ -1243,7 +1267,8 @@ def live_features(snapshot: dict) -> list[dict]:
             requirement_ids=["HW-PIR-4"],
             measures={"median_change_pct": w["median_change_pct"], "markets": w["markets"],
                       "per_usd_median": None if w.get("split") else w["per_usd_median"], "z": w["z"],
-                      "baseline_n": w["baseline_n"], "flag_rate": w.get("flag_rate")},
+                      "baseline_n": w["baseline_n"], "flag_rate": w.get("flag_rate"),
+                      **({"held_ratio": h["ratio"]} if h else {})},
             anchor="countries", source={**SRC_WFP, "url": w.get("dataset") or SRC_WFP["url"]},
             indicator_id="HW-IND-4",
             baseline_ref=f"rolling: the country's own {food.WFPFX_WINDOW} prior monthly medians; anomaly at "
@@ -1309,10 +1334,16 @@ def live_features(snapshot: dict) -> list[dict]:
             continue        # too old to describe current conditions; the page lists it as no recent data
         cc = w["country"]
         name = geo.name(cc) or cc
+        h = w.get("held")
         feats.append(_observation(
             f"headwind:localfood:{cc}",
+            f"{name}: local food price change held back for {w['period']}" if h else
             f"{name}: local food prices {w['median_change_pct']:+.0f}% in {food.WFP_HORIZON} months, median of "
             f"{w['series']} price series ({_z_text(w['z'])})",
+            f"{w['series']} market-and-commodity series in {w['markets']} markets are priced in {w['period']} and "
+            f"{food.WFP_HORIZON} months before, in nominal local currency. "
+            + _held_text(h, "In WFP's file the median price", f"its level {food.WFP_HORIZON} months before", FOOD_HELD)
+            if h else
             f"Median {food.WFP_HORIZON}-month change to {w['period']} across {w['series']} market-and-commodity "
             f"series in {w['markets']} markets; {round(w['share_rising'] * 100)}% of series rose. Nominal prices in "
             f"local currency, judged against the country's own {w['baseline_n']} earlier medians.{_rules_text(w)}"
@@ -1324,6 +1355,7 @@ def live_features(snapshot: dict) -> list[dict]:
             measures={"median_change_pct": w["median_change_pct"], "series": w["series"], "markets": w["markets"],
                       "share_rising": w["share_rising"], "z": w["z"], "baseline_n": w["baseline_n"], "flag_rate": w.get("flag_rate"),
                       "rules": w.get("rules", []), "rise_run": w.get("rise_run"),
+                      **({"held_ratio": h["ratio"]} if h else {}),
                       **{f"fao_ifpa_{k}": v for k, v in (w.get("fao_ifpa") or {}).items() if k != "method"}},
             anchor="local-food", source={**SRC_WFP, "url": w.get("dataset") or SRC_WFP["url"]},
             indicator_id="HW-IND-6",
@@ -1371,13 +1403,14 @@ def country_view(snapshot: dict) -> list[dict]:
             "z": daily["z"], "anomaly": bool(daily["anomaly"] and not daily.get("common_move")),
             "common_move": bool(daily.get("common_move")), "date": daily["date"],
             "note": None if daily.get("country") == cc else f"{daily['currency']}, the currency in use"}
-        row["official"] = None if not o else {k: o[k] for k in ("per_usd", "change_pct", "z", "anomaly", "period",
-                                                                "stale")}
+        row["official"] = None if not o else {**{k: o[k] for k in ("per_usd", "change_pct", "z", "anomaly", "period",
+                                                                   "stale")}, "held": o.get("held")}
         row["market"] = None if not w else {k: w.get(k) for k in ("per_usd_median", "per_usd_low", "per_usd_high",
-                                                                  "split", "unofficial", "median_change_pct", "z",
+                                                                  "split", "unofficial", "median_change_pct", "held", "z",
                                                                   "anomaly", "period", "stale", "markets")}
         gap = None
-        if o and w and not w.get("split"):
+        # A held-back rate is in another unit than the month before, and the other source may not have changed yet.
+        if o and w and not w.get("split") and not o.get("held") and not w.get("held"):
             # The newest month both give (WFP's and the World Bank's months seldom end together), and never a
             # month in which the markets were too far apart to be one market.
             official, market = dict(o.get("recent") or []), dict(w.get("recent") or [])
@@ -1388,8 +1421,8 @@ def country_view(snapshot: dict) -> list[dict]:
                 if caveat:
                     gap["caveat"] = caveat
         row["market_vs_official"] = gap
-        row["local_food"] = None if not f else {k: f[k] for k in ("median_change_pct", "z", "anomaly", "period",
-                                                                  "stale")}
+        row["local_food"] = None if not f else {**{k: f[k] for k in ("median_change_pct", "z", "anomaly", "period",
+                                                                     "stale")}, "held": f.get("held")}
         if not f and cc in missing:
             row["local_food_missing"] = missing[cc]
         present = []

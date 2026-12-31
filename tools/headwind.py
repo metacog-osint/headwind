@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "doctrine" / "kit" / "python"))
 from headwind import (baseline, batches, commodities, controls, feed, fetch, food, ftm, health,  # noqa: E402,F401
                       inspection, cjeu, markets, minerals, minerals_world, names, pinksheet, releases, sanctions, scotus,
                       screening, tariffs,
-                      trade, uksc, unpress)
+                      trade, uksc, unpress, stats)
 from tic_doctrine import contract, geo, registers  # noqa: E402
 
 LANE_FIELDS = {
@@ -214,11 +214,15 @@ def _lane_wfp(raw_dir, prev, getter):
         # (Sudan's file, unchanged on HDX since 15 Nov, kept its old reading on the live feed until 18 Nov); one
         # from before headwind-1.11 counted its run over the changes, not the price level; one from before
         # headwind-1.12 has no FAO indicator (fao_ifpa); one from before headwind-1.13 counted every market the file
-        # ever held: read the file again once.
+        # ever held: read the file again once. One from before headwind-1.14 has no `held`: read it again only when its
+        # own change is large enough to be a new unit.
+        def unit_ok(part):
+            return not part or "held" in part or not stats.unit_jump((part.get("median_change_pct") or 0.0) / 100.0)
         fresh_fx = "market_fx" in cached and (not cached["market_fx"] or "split_months" in cached["market_fx"]) \
             if cached else False
         fresh_rules = bool(cached) and "rules" in cached and cached.get("run_counts") == food.RUN_COUNTS \
-            and "fao_ifpa" in cached and cached.get("markets_count") == food.MARKETS_COUNT
+            and "fao_ifpa" in cached and cached.get("markets_count") == food.MARKETS_COUNT \
+            and unit_ok(cached) and unit_ok(cached.get("market_fx"))
         if cached and cached.get("hdx_last_modified") == res["last_modified"] and fresh_fx and fresh_rules:
             m = {k: cached[k] for k in cached if k not in ("country", "iso3", "dataset", "hdx_last_modified")}
             for part in (m, m.get("market_fx")):
@@ -1150,6 +1154,20 @@ FEED_KINDS = ("fx", "fxmarket", "fxofficial", "food", "localfood", "pinksheet", 
               "control", "inspection", "tariffpace", "hts", "scotus", "scotusdocket", "uksc", "cjeu", "unpress")
 
 
+def unit_errors(props: dict) -> list[str]:
+    """A published food or rate change that is really a new unit in the source's file (stats.UNIT_JUMP). A rise in a
+    rate that large is allowed: a currency can lose that much."""
+    family = (str(props.get("id")).split(":") + [""])[1]
+    m = props.get("measures") or {}
+    change = m.get("change_pct") if family == "fxofficial" else m.get("median_change_pct")
+    test = {"localfood": stats.unit_jump, "fxmarket": stats.unit_fall, "fxofficial": stats.unit_fall}.get(family)
+    if test and change is not None and test(change / 100.0):
+        return [f"{props['id']}: a change of {change:+g}% is a new unit, and must be held back"]
+    if m.get("held_ratio") is not None and props.get("tier") != "routine":
+        return [f"{props['id']}: a held-back change cannot be marked"]
+    return []
+
+
 def check_all(root: Path = ROOT, registers_only: bool = False) -> list[str]:
     errs = registers.check(root / "doctrine")
     if registers_only:
@@ -1164,6 +1182,7 @@ def check_all(root: Path = ROOT, registers_only: bool = False) -> list[str]:
         for std, sev, msg in contract.check(feat, regs):
             if sev == "error":
                 errs.append(f"{fid}: {std}: {msg}")
+        errs += unit_errors(feat.get("properties") or {})
     # The subscribable feeds as built: every file valid and listed in feeds/index.json (kit feeds --check).
     from tic_doctrine import feeds as tic_feeds
     errs += [f"site/feeds: {e}" for e in tic_feeds.check_dir(root / "site" / "feeds")]
