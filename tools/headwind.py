@@ -1114,6 +1114,8 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
             p = root / "data" / local
             if p.exists():
                 files[published] = p.read_text(encoding="utf-8")
+    # The kit's browser module, which app.js imports for the empty-result sentences.
+    files["tic-doctrine.js"] = (ROOT / "doctrine" / "kit" / "js" / "tic-doctrine.js").read_text(encoding="utf-8")
     src_dir = root / "site_src"
     if src_dir.exists():
         for p in sorted(src_dir.rglob("*")):

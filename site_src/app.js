@@ -81,6 +81,33 @@
     });
   }
 
+  // An empty list or a zero says whether its sources were read, in the kit's words (docs/empty-results.md). `kit` is
+  // the kit's module; without it nothing is claimed to have been read.
+  var kit = null;
+  var SOURCE = {
+    "ecb-eurofxref": "the European Central Bank", "eia-spot": "the US Energy Information Administration",
+    "fao-ffpi": "the FAO Food Price Index", "worldbank-pinksheet": "the World Bank Pink Sheet",
+    "wfp-food-prices-hdx": "the World Food Programme", "worldbank-gem": "the World Bank Global Economic Monitor",
+    "ofac-sdn": "OFAC", "un-sc-consolidated": "the UN Security Council", "eu-fsf": "the EU", "uk-sanctions-list": "the UK",
+    "dgtresor-gels": "France", "gac-sema": "Canada", "dfat-consolidated": "Australia", "mof-jp-sanctions": "Japan",
+    "trade-gov-csl": "the US Consolidated Screening List", "un-press": "the UN's press feed"
+  };
+  var LISTS = ["ofac-sdn", "un-sc-consolidated", "eu-fsf", "uk-sanctions-list", "dgtresor-gels", "gac-sema",
+    "dfat-consolidated", "mof-jp-sanctions", "trade-gov-csl"];
+  var PRICES = ["eia-spot", "fao-ffpi", "worldbank-pinksheet"];
+  var UNUSUAL = ["ecb-eurofxref"].concat(PRICES, ["wfp-food-prices-hdx", "worldbank-gem"], LISTS);
+  function emptyState(s, lanes, what) {
+    if (!kit) { return null; }
+    var named = {};
+    lanes.forEach(function (l) { named[l] = SOURCE[l] || l; });
+    return kit.emptyResult(s.health, named, what);
+  }
+  function emptyText(r) {  // the kit's sentence, already escaped; tic-time.js then shows its times in the reader's zone
+    return r ? r.html.replace('class="empty"', 'class="small muted"')
+      : '<p class="small muted">Could not check whether the sources were read.</p>';
+  }
+  function unreadZero(n, r) { return n === 0 && !(r && r.state === "nothing_found"); }
+
   function render(s) {
     var names = s.country_names || {};
     var fx = (s.fx || []).slice().sort(function (a, b) { return Math.abs(b.z || 0) - Math.abs(a.z || 0); });
@@ -108,19 +135,26 @@
     (s.market_fx || []).forEach(function (w) { if (w.anomaly) { add((names[w.country] || w.country) + ": " + (w.unofficial ? "unofficial " : "") + "market exchange rate " + Math.abs(w.median_change_pct).toFixed(1) + "% " + w.direction + " against the US dollar in " + w.period + ", z " + zText(w.z), w.z); } });
     document.getElementById("anomalies").innerHTML = an.length
       ? an.map(function (t) { return '<div class="row">' + esc(t) + "</div>"; }).join("")
-      : '<p class="small muted">Nothing is outside its normal range in this collection.</p>';
+      : emptyText(emptyState(s, UNUSUAL, "readings outside their normal range"));
 
     // Today's reading (tic-shell): from this collection, no fixed counts; "unusual" is against each series' own past.
     var rd = document.getElementById("reading");
     rd.innerHTML = '<span class="tic-reading-k">Today’s reading</span>' + (an.length
       ? "<b>" + an.length + "</b> reading" + (an.length === 1 ? " is" : "s are") + " outside " + (an.length === 1 ? "its" : "their") +
         " own normal range in this collection." + (far ? " Furthest out: " + esc(far.text) + "." : "")
-      : "Nothing is outside its own normal range in this collection.");
+      : emptyText(emptyState(s, UNUSUAL, "readings outside their own normal range")));
 
     document.getElementById("tiles").innerHTML = [
-      ["Unusual now", an.length], ["Currencies", fx.length], ["Energy, food and commodity series", en.length + fao.length + ps.length],
-      ["Countries with local prices", fresh.length]
-    ].map(function (t) { return '<div class="tile"><span class="k">' + esc(t[0]) + '</span><span class="v">' + esc(t[1]) + "</span></div>"; }).join("");
+      ["Unusual now", an.length, UNUSUAL, "readings outside their normal range"], ["Currencies", fx.length, ["ecb-eurofxref"], "currencies"],
+      ["Energy, food and commodity series", en.length + fao.length + ps.length, PRICES, "price series"],
+      ["Countries with local prices", fresh.length, ["wfp-food-prices-hdx"], "countries with local prices"]
+    ].map(function (t) {
+      var r = emptyState(s, t[2], t[3]), unread = unreadZero(t[1], r);
+      return '<div class="tile"' + (unread && r ? ' title="' + esc(r.sentence) + '"' : "") + '><span class="k">' + esc(t[0]) +
+        '</span><span class="v">' + (unread ? "–" : esc(t[1])) + "</span>" +
+        (unread ? '<span class="k">' + esc(r ? r.label : "Not checked") + "</span>" : "") + "</div>";
+    }).join("");
+    if (T && T.renderAll) { T.renderAll(document.querySelector("main")); }
 
     table("fx-table", ["Currency", "Per US dollar", "5-day change", "z", "Usual flag rate", "As of"], fx.map(function (f) {
       return [esc((names[f.country] || (f.currency === "EUR" ? "Euro area" : "")) + " " + f.currency) + flag(f.anomaly), esc(Number(f.per_usd).toPrecision(5)),
@@ -327,12 +361,12 @@
       var head = nat ? d.list_name + ": " + nat.added + " national freezes added, " + nat.removed + " removed" + (nat.changed ? ", " + nat.changed + " changed" : "") + "; " + rest.added + " added and " + rest.removed + " removed restating EU and UN measures"
         : d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "");
       return '<div class="row"><div class="row-title"><span>' + esc(head) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(lines.join(" ")) + "</div>" + named(d) + "</div>";
-    }).join("") || (lists.length ? '<p class="small muted">No change seen in the last 30 days of readings.</p>' : "");
+    }).join("") || (lists.length ? emptyText(emptyState(s, LISTS, "list changes in the last 30 days of readings")) : "");
 
     var up = s.un_press || {}, ur = s.un_committee_releases || [];
     document.getElementById("un-releases").innerHTML = (ur.length ? '<p class="small muted">' + ur.map(function (r) {
       return '<a href="' + href(r.url) + '" rel="noopener">' + esc(r.id) + "</a> (" + esc(r.published.slice(0, 10)) + ")";
-    }).join(", ") + ".</p>" : '<p class="small muted">None seen in the last 60 days.</p>') +
+    }).join(", ") + ".</p>" : emptyText(emptyState(s, ["un-press"], "UN committee releases in the last 60 days"))) +
       '<p class="small muted">' + esc("Document number, date and link only (UN terms of use). The UN's press feed holds its ten newest releases of every kind, so a release can come and go between two of Headwind's readings" +
       (up.checked_at ? "; on the last reading (" + when(up.checked_at) + ") the feed reached back to " + when(up.oldest) + (!up.previous_read ? " (the first reading, so nothing to compare)." : up.may_have_missed ? ", after the reading before it (" + when(up.previous_read) + "): a release in between may be missed." : ", which covers the time since the reading before.") : ".")) + "</p>";
 
@@ -551,10 +585,13 @@
     setTimeout(stop, 4000);
   }
 
+  var gotKit = import("./tic-doctrine.js").then(function (m) { kit = m; }).catch(function () { kit = null; });
   fetch("data/snapshot.json")
     .then(function (r) { return r.json(); })
+    .then(function (s) { return gotKit.then(function () { return s; }); })
     .then(function (s) {
       render(s);
+      if (T && T.renderAll) { T.renderAll(document.querySelector("main")); }
       land();
       if (T) {
         var slot = document.getElementById("time-settings");

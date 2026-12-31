@@ -195,6 +195,8 @@ jobs:
       # state is cached and before the deploy.
       - name: Lint the feed (kit linter; NaN and Infinity, schema, revision rules)
         run: python doctrine/kit/tic.py lint site/data/feed.geojson --doctrine doctrine
+      - name: Empty results say whether the sources were read (kit)
+        run: python doctrine/kit/tic.py empty site/data/feed.geojson site/index.html
       - name: Keep this run's state for the next run
         if: steps.un_index.outcome == 'success'
         uses: actions/cache/save@v6
