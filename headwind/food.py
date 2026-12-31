@@ -181,20 +181,35 @@ def _monthly(csv_text: str, keep) -> tuple[dict, set, set]:
 def _level_runs(monthly: dict, periods: list[str], min_series: int) -> dict[str, int]:
     """{month: how many months in a row, up to and including it, prices rose on the month before}. A month's
     prices rose when the median one-month change across the series priced in both months is above zero; a month
-    with fewer than `min_series` such series, or with no month before it, starts the count over."""
+    with fewer than `min_series` such series, with no month before it, or with a jump to a new unit
+    (stats.unit_jump), starts the count over."""
     runs: dict[str, int] = {}
     for p in periods:
         prev = _shift(p, 1)
         ch = [m[p] / m[prev] - 1.0 for m in monthly.values() if p in m and prev in m and m[prev] > 0]
-        rose = len(ch) >= min_series and statistics.median(ch) > 0
+        med = statistics.median(ch) if len(ch) >= min_series else 0.0
+        rose = med > 0 and not stats.unit_jump(med)
         runs[p] = runs.get(prev, 0) + 1 if rose else 0
     return runs
 
 
+def _unit_jumps(monthly: dict, min_series: int) -> dict[str, float]:
+    """{month: ratio to the month before} for the months in which the median price jumped to a new unit."""
+    out: dict[str, float] = {}
+    for p in sorted({d for m in monthly.values() for d in m}):
+        prev = _shift(p, 1)
+        ch = [m[p] / m[prev] - 1.0 for m in monthly.values() if p in m and prev in m and m[prev] > 0]
+        if len(ch) >= min_series and stats.unit_jump(statistics.median(ch)):
+            out[p] = 1.0 + statistics.median(ch)
+    return out
+
+
 def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, min_series: int,
-                    rank_run: bool = False):
+                    rank_run: bool = False, hold=None):
     """The latest month's median change across series, scored against the country's own earlier medians:
-    (period, median, series, share rising, score) or None."""
+    (period, median, series, share rising, score) or None. `hold(month, median)` true means that month's median is a
+    new unit in the file, not a move: it never enters the baseline, and when it is the latest the median comes back
+    as None and the score carries `held`."""
     periods = sorted({d for m in monthly.values() for d in m})
     medians: list[tuple[str, float, int, float]] = []
     for p in periods:
@@ -205,10 +220,15 @@ def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, 
     if not medians:
         return None
     period, med, n, up_share = medians[-1]
+    if hold:
+        jumped = {p for p, m, _, _ in medians if hold(p, m)}
+        medians = [x for x in medians if x[0] not in jumped]
     # Baseline: the country's own medians, ending `horizon` months before the latest, so none overlaps it.
     cutoff = _shift(period, horizon)
     base_periods = [p for p, _, _, _ in medians if p <= cutoff][-window:]
     base = [m for p, m, _, _ in medians if p <= cutoff][-window:]
+    if hold and period in jumped:
+        return period, None, n, None, {**stats.held_score(len(base)), "held": stats.held(med)}
     sc = stats.score(med, base, floor_pct / 100.0)
     if rank_run:  # food only: a rank and a run-length rule beside z (stats.rank_run)
         runs = _level_runs(monthly, periods, min_series)
@@ -220,11 +240,16 @@ def _median_reading(monthly: dict, horizon: int, window: int, floor_pct: float, 
     return period, med, n, up_share, sc
 
 
+def _pct1(change: float | None) -> float | None:
+    return None if change is None else round(change * 100.0, 1)
+
+
 def ifpa_summary(monthly: dict, period: str, min_series: int = WFP_MIN_SERIES) -> dict | None:
     """FAO's price-anomaly indicator (stats.ifpa) on every series priced in `period`, summed up the way FAO sums
     its own: as shares in each class, never as one averaged value. None when fewer than `min_series` series have
     the five years the indicator needs. It stands beside the range test and never sets `anomaly`."""
-    got = [stats.ifpa(m, period) for m in monthly.values() if period in m]
+    jumps = _unit_jumps(monthly, min_series)
+    got = [stats.ifpa(m, period, jumps) for m in monthly.values() if period in m]
     vals = [g["ifpa"] for g in got if g]
     if len(vals) < min_series:
         return None
@@ -248,17 +273,17 @@ def measure_wfp(csv_text: str, today_period: str) -> dict | None:
     monthly, _, _ = _monthly(csv_text, lambda r: not is_fx_row(r))
     if not monthly:
         return None
-    got = _median_reading(monthly, WFP_HORIZON, WFP_WINDOW, WFP_FLOOR, WFP_MIN_SERIES, rank_run=True)
+    got = _median_reading(monthly, WFP_HORIZON, WFP_WINDOW, WFP_FLOOR, WFP_MIN_SERIES, rank_run=True,
+                          hold=lambda _, change: stats.unit_jump(change))
     if not got:
         return None
     period, med, n, up_share, sc = got
-    pct = med * 100.0
     months_old = _months_old(period, today_period)
     stale = months_old > WFP_STALE_MONTHS
     return {
-        "period": period, "median_change_pct": round(pct, 1), "series": n,
+        "period": period, "median_change_pct": _pct1(med), "held": sc.get("held"), "series": n,
         "markets": _markets_behind(monthly, period),
-        "share_rising": round(up_share, 2), "z": sc["z"], "baseline_n": sc["baseline_n"],
+        "share_rising": None if up_share is None else round(up_share, 2), "z": sc["z"], "baseline_n": sc["baseline_n"],
         "flag_rate": sc["flag_rate"], "expected": sc.get("expected"), "exceedance": sc.get("exceedance"),
         "months_old": months_old, "stale": stale,
         "rules": sc.get("rules", []), "rise_run": sc.get("rise_run"), "rank_share_above": sc.get("rank_share_above"),
@@ -271,11 +296,23 @@ def measure_wfp(csv_text: str, today_period: str) -> dict | None:
 def measure_wfp_fx(csv_text: str, today_period: str) -> dict | None:
     """One country's market exchange rate from its WFP price file (local currency per US dollar; a rise is a
     weaker currency): the median one-month change across markets, against the country's own earlier medians, and
-    the range of rates in the latest month. None when the file has no exchange-rate rows."""
+    the range of rates in the latest month. None when the file has no exchange-rate rows. A fall to a fifth is held
+    back as a new unit (stats.unit_fall). A rise that large is held back only when the file's food prices jump in the
+    same month, because a currency can lose that much."""
     monthly, _, names = _monthly(csv_text, is_fx_row)
     if not monthly:
         return None
-    got = _median_reading(monthly, WFPFX_HORIZON, WFPFX_WINDOW, WFPFX_FLOOR, WFPFX_MIN_SERIES)
+    food_jumps: dict[str, float] | None = None
+
+    def hold(month: str, change: float) -> bool:
+        nonlocal food_jumps
+        if not stats.unit_jump(change):
+            return False
+        if food_jumps is None:
+            food_jumps = _unit_jumps(_monthly(csv_text, lambda r: not is_fx_row(r))[0], WFP_MIN_SERIES)
+        return stats.unit_fall(change) or month in food_jumps
+
+    got = _median_reading(monthly, WFPFX_HORIZON, WFPFX_WINDOW, WFPFX_FLOOR, WFPFX_MIN_SERIES, hold=hold)
     if not got:
         return None
     period, med, n, up_share, sc = got
@@ -292,17 +329,16 @@ def measure_wfp_fx(csv_text: str, today_period: str) -> dict | None:
             split_months.append(d)
     months_old = _months_old(period, today_period)
     stale = months_old > WFP_STALE_MONTHS
-    pct = med * 100.0
     return {
-        "period": period, "median_change_pct": round(pct, 1), "markets": n,
+        "period": period, "median_change_pct": _pct1(med), "held": sc.get("held"), "markets": n,
         "per_usd_median": round(statistics.median(levels), 4), "per_usd_low": round(low, 4),
         "per_usd_high": round(high, 4),
         # Markets far apart are separate currencies in all but name (Yemen: Aden's and Sana'a's rials), so no single
         # level, and no comparison with an official rate, is given for them.
         "split": bool(low > 0 and high / low > WFPFX_SPLIT),
         "unofficial": any("unofficial" in x.lower() for x in names), "labels": sorted(names),
-        "direction": "weaker" if pct > 0 else "stronger" if pct < 0 else "unchanged",
-        "share_weaker": round(up_share, 2), "z": sc["z"], "baseline_n": sc["baseline_n"],
+        "direction": None if med is None else "weaker" if med > 0 else "stronger" if med < 0 else "unchanged",
+        "share_weaker": None if up_share is None else round(up_share, 2), "z": sc["z"], "baseline_n": sc["baseline_n"],
         "flag_rate": sc["flag_rate"], "expected": sc.get("expected"), "exceedance": sc.get("exceedance"),
         "months_old": months_old, "stale": stale,
         "anomaly": bool(sc["anomaly"] and not stale),

@@ -33,6 +33,24 @@
       "% moderately high (median " + (f.median > 0 ? "+" : "") + Number(f.median).toFixed(2) + ", " + f.series + " series)";
   }
   function rate(v) { return v === null || v === undefined ? "" : Math.round(v * 100) + "%"; }
+  // Readings whose change is a new unit or currency in the source's file, not a move (headwind/stats.py UNIT_JUMP).
+  function heldNote(s, food, names) {
+    var bits = [];
+    function add(rows, what, before) {
+      rows.forEach(function (r) {
+        if (!r.held || r.stale) { return; }
+        var q = r.held.ratio;
+        bits.push((names[r.country] || r.country) + ", " + what + " for " + r.period + " (" +
+          (q >= 1 ? Math.round(q).toLocaleString() + " times" : "about 1/" + Math.round(1 / q).toLocaleString() + " of") + " " + before + ")");
+      });
+    }
+    add(food, "local food prices", "the level three months before");
+    add(s.fx_official || [], "official rate", "the month before");
+    add(s.market_fx || [], "market rate", "the month before");
+    var el = document.getElementById("held-note");
+    el.hidden = !bits.length;
+    el.textContent = bits.length ? "Change held back, because a move this large is more likely a new unit or currency in the source's file: " + bits.join("; ") + "." : "";
+  }
   function flag(a) { return a ? ' <span class="badge badge-warn">unusual</span>' : ""; }
   var T = window.TicTime;
   function when(iso) {
@@ -174,9 +192,9 @@
     if (s.pinksheet_updated) { document.getElementById("ps-note").textContent += " The World Bank updated the file on " + s.pinksheet_updated + "."; }
     table("wfp-table", ["Country", "3-month median change", "z", "Series rising", "Price series", "Markets", "Month",
       "FAO price-anomaly indicator"],
-      fresh.slice().sort(function (a, b) { return b.median_change_pct - a.median_change_pct; }).map(function (w) {
-        return [esc(names[w.country] || w.country) + flag(w.anomaly), esc(pct(w.median_change_pct)), esc(zText(w.z)),
-          esc(Math.round(w.share_rising * 100) + "%"), esc(w.series), esc(w.markets), esc(w.period), esc(ifpaText(w))];
+      fresh.slice().sort(function (a, b) { return (a.held ? 1 : 0) - (b.held ? 1 : 0) || b.median_change_pct - a.median_change_pct; }).map(function (w) {
+        return [esc(names[w.country] || w.country) + flag(w.anomaly), esc(w.held ? "held back" : pct(w.median_change_pct)),
+          esc(w.held ? "" : zText(w.z)), esc(w.held ? "" : Math.round(w.share_rising * 100) + "%"), esc(w.series), esc(w.markets), esc(w.period), esc(ifpaText(w))];
       }));
     function num(v) { return v === null || v === undefined ? "" : Number(v).toLocaleString(undefined, { maximumSignificantDigits: 6 }); }
     function cell(x, level, change, period, extra) {
@@ -190,15 +208,16 @@
         var d = r.daily, o = r.official, m = r.market, f = r.local_food, g = r.market_vs_official;
         return [esc(r.name) + ((r.indicators_present || []).length ? ' <span class="badge badge-warn">' + esc(r.indicators_present.join(", ")) + "</span>" : ""),
           cell(d, d ? d.currency + " " + num(d.per_usd) : "", d ? pct(d.change_pct) + " in 5 days" : "", d ? d.date : "", d && d.note),
-          cell(o, o ? num(o.per_usd) : "", o ? pct(o.change_pct) + " on the month" : "", o ? o.period : ""),
-          cell(m, m ? (m.split ? num(m.per_usd_low) + " to " + num(m.per_usd_high) : num(m.per_usd_median)) : "", m ? pct(m.median_change_pct) + " on the month" : "", m ? m.period : "",
+          cell(o, o ? num(o.per_usd) : "", o ? (o.held ? "change held back" : pct(o.change_pct) + " on the month") : "", o ? o.period : ""),
+          cell(m, m ? (m.split ? num(m.per_usd_low) + " to " + num(m.per_usd_high) : num(m.per_usd_median)) : "", m ? (m.held ? "change held back" : pct(m.median_change_pct) + " on the month") : "", m ? m.period : "",
             m ? m.markets + " market" + (m.markets === 1 ? "" : "s") + (m.unofficial ? ", unofficial" : "") + (m.split ? ", too far apart to be one market" : "") : ""),
           g ? esc(pct(g.pct)) + (g.caveat ? ' <span class="badge">caveat</span>' : "") + '<br><span class="small muted">' + esc(g.period) + (g.caveat ? "; " + esc(g.caveat) : "") + "</span>" : '<span class="muted">none</span>',
-          f ? cell(f, pct(f.median_change_pct), "", f.period) : '<span class="muted">' + esc(r.local_food_missing || "none") + "</span>"];
+          f ? cell(f, f.held ? "change held back" : pct(f.median_change_pct), "", f.period) : '<span class="muted">' + esc(r.local_food_missing || "none") + "</span>"];
       }));
     document.getElementById("country-note").textContent = "No official monthly rate: " + ((s.fx_official_missing || []).map(function (m) { return names[m.country] || m.country; }).join(", ") || "none") +
       ". A badge names the HW-WP-2 indicators present (HW-IND-4 a currency, HW-IND-6 local food). The World Bank last updated its monthly rates " + (s.fx_official_updated || "on a date it does not give") + ".";
     relatedCountries(s.country_view || [], names);
+    heldNote(s, fresh, names);
     var gone = lf.filter(function (w) { return w.stale; }).map(function (w) { return (names[w.country] || w.country) + " (newest month " + w.period + ")"; })
       .concat((s.local_food_missing || []).map(function (m) { return (names[m.country] || m.country) + " (" + m.reason + ")"; }));
     document.getElementById("wfp-missing").textContent = gone.length ? "No recent data: " + gone.join("; ") + "." : "";

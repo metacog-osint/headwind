@@ -1,6 +1,6 @@
 {
   "program": "headwind",
-  "version": "1.4",
+  "version": "1.5",
   "indicators": [
     {
       "id": "HW-IND-1",
@@ -41,7 +41,7 @@
     {
       "id": "HW-IND-4",
       "series": "ecb_fx_per_usd, worldbank_gem_official_per_usd, wfp_market_fx_per_usd",
-      "rule": "any of: ECB abs(z) >= 3.5 and abs(change_pct) >= 1.0 (5 business days, 250 prior); GEM abs(z) >= 3.5 and abs(change_pct) >= 2.0 (1 month, 60 prior); WFP abs(z) >= 3.5 and abs(median_change_pct) >= 5.0 (1 month, 60 prior medians)",
+      "rule": "any of: ECB abs(z) >= 3.5 and abs(change_pct) >= 1.0 (5 business days, 250 prior); GEM abs(z) >= 3.5 and abs(change_pct) >= 2.0 (1 month, 60 prior); WFP abs(z) >= 3.5 and abs(median_change_pct) >= 5.0 (1 month, 60 prior medians); a GEM or WFP change held back as a new unit does not count",
       "text": "A watched country's currency moves against the US dollar outside its own range in any of three readings, each against its own history: the ECB daily rate over five business days (robust z of 3.5 or more against its 250 prior five-day changes, and at least 1%); the World Bank's official monthly average over one month (z 3.5 or more against its 60 prior monthly changes, and at least 2%); or the median one-month change of WFP's market rates (z 3.5 or more against its 60 prior medians, and at least 5%).",
       "gentry": {
         "predictive": false,
@@ -65,7 +65,7 @@
     {
       "id": "HW-IND-6",
       "series": "wfp_local_food",
-      "rule": "abs(z) >= 3.5 and abs(median_change_pct) >= 10.0",
+      "rule": "abs(z) >= 3.5 and abs(median_change_pct) >= 10.0; a change held back as a new unit does not count",
       "text": "A country's median three-month change in local market food prices sits a robust z of 3.5 or more from its own 60 prior monthly medians, and is at least 10%.",
       "gentry": {
         "predictive": false,

@@ -2548,9 +2548,9 @@ class TestListIndicators(unittest.TestCase):
         p = self.item(d)
         self.assertEqual((p["indicator_id"], p["hypothesis_id"]), ("HW-IND-7", "HW-H-1C"))
 
-    def test_register_1_4(self):
+    def test_register_1_5(self):
         reg = json.loads((ROOT / "doctrine" / "indicators.json").read_text(encoding="utf-8"))
-        self.assertEqual(reg["version"], "1.4")
+        self.assertEqual(reg["version"], "1.5")
         ind = {i["id"]: i for i in reg["indicators"]}
         self.assertNotIn("dual_use", ind["HW-IND-1"]["rule"])
         wp = next(w for w in reg["warning_problems"] if w["id"] == "HW-WP-1")
