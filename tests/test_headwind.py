@@ -1625,6 +1625,36 @@ class TestBatches(unittest.TestCase):
         self.assertFalse(out["2026-03-02"]["anomaly"])
         self.assertEqual(out["2026-03-01"]["baseline_n"], 30)
 
+    # The sizes of the EU's 60 designation dates before 12 Oct 2026, from its file of 16 Dec 2026.
+    EU_SIZES = [3, 23, 18, 125, 15, 8, 6, 11, 27, 2, 20, 4, 2, 5, 3, 136, 15, 3, 82, 10, 30, 9, 122, 5, 4, 1, 5, 1, 2, 39,
+
+                21, 30, 2, 153, 2, 59, 1, 10, 23, 2, 42, 8, 2, 4, 37, 2, 1, 120, 23, 7, 3, 4, 63, 13, 7, 205, 2, 5, 28, 1]
+
+    def test_the_eu_round_of_october_2026_is_unusual(self):
+        b = batches.score(1646, self.EU_SIZES, 1569)
+        self.assertEqual((b["z"], b["rules"], b["anomaly"], b["share_as_large"]), (3.16, ["rank"], True, 0.0))
+        self.assertLess(b["z"], stats.Z_ANOMALY)                                # z alone left it routine
+        self.assertIn("unusual: larger than 95% of them", batches.text([{**b, "basis": "designation date",
+                      "date": "2026-10-12", "size": 1646, "added": 1569}]))
+        self.assertFalse(batches.score(77, self.EU_SIZES, 77)["anomaly"])       # the 77 that came on 7 Dec
+
+    def test_a_correction_to_an_old_round_does_not_mark_it_again(self):
+        b = batches.score(1646, self.EU_SIZES, 1)
+        self.assertEqual((b["rules"], b["anomaly"]), (["rank"], False))
+        self.assertFalse(batches.score(1646, self.EU_SIZES, batches.BATCH_FLOOR - 1)["anomaly"])
+        self.assertTrue(batches.score(1646, self.EU_SIZES, batches.BATCH_FLOOR)["anomaly"])
+
+    def test_the_flag_rate_counts_both_rules(self):
+        b = batches.score(5, self.EU_SIZES)
+        cut = sorted(self.EU_SIZES)[-3:]
+        self.assertEqual(b["flag_rate"], round(sum(1 for n in self.EU_SIZES if batches.score(n, self.EU_SIZES)["rules"]) / 60, 3))
+        self.assertGreater(b["flag_rate"], 0)
+        self.assertTrue(all(batches.score(n + 1, self.EU_SIZES)["rules"] for n in cut))
+
+    def test_the_method_page_is_titled_with_the_version_the_feed_carries(self):
+        title = (ROOT / "doctrine" / "method.md").read_text(encoding="utf-8").splitlines()[0]
+        self.assertEqual(title, f"# Headwind method (`{feed.METHOD}`)")
+
     def test_small_batches_are_never_unusual(self):
         # The UN's dates are nearly all one entry: a batch of 8 has a large z but stays under the floor.
         dates = {f"o{d}": f"2025-{1 + d // 28:02d}-{1 + d % 28:02d}" for d in range(60)}
@@ -2394,6 +2424,9 @@ class TestEndToEnd(unittest.TestCase):
             for href in ("feeds/feed.xml", "feeds/feed.json", "feeds/anomalies.xml", "feeds/kind/sanctions.xml",
                          "feeds/index.json"):
                 self.assertIn(f'href="{href}"', files["index.html"])
+            tested = json.loads(files["data/batch-backtest.json"])
+            self.assertEqual(tested["method_version"], feed.METHOD)
+            self.assertIn("batch_backtest", json.loads(files["data/snapshot.json"]))
             # The entity export's sources, list by list, written into the page from ftm's table.
             self.assertNotIn(headwind_cli.FTM_SOURCES, files["index.html"])
             self.assertIn("Sources, licences and changes, list by list", files["index.html"])

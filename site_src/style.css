@@ -76,20 +76,20 @@ td.wraps { white-space: normal; }
 @media (min-width: 601px) { #country-table { table-layout: fixed; } } /* one long note must not take the other columns' width */
 th { color: var(--muted); font-weight: 600; vertical-align: bottom; }
 tr:last-child td { border-bottom: none; }
-/* On a phone the tables narrow their cells, and the widest (six to eight columns of text) show each row as a short
+/* On a phone the tables narrow their cells, and the widest (six to eight columns) show each row as a short
    list: the first cell, then each column's name beside its value. */
 @media (max-width: 600px) {
   table { font-size: 0.76rem; }
   th, td { padding: 6px 2px; }
   th { font-size: 0.7rem; letter-spacing: -0.01em; }
   td.wraps-narrow { white-space: normal; }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) :is(tbody, tr, td) { display: block; }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) { display: block; font-size: 0.86rem; }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) td { border: none; padding: 1px 4px; white-space: normal; }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) td:first-child { font-weight: 600; }
-  :is(#country-table, #wfp-table, #world-table, #trade-table) td:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) :is(tbody, tr, td) { display: block; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) { display: block; font-size: 0.86rem; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) td { border: none; padding: 1px 4px; white-space: normal; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) td:first-child { font-weight: 600; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table, #batch-test-table) td:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
 }
 .row-title { gap: 12px; }
 .two > *, .card { min-width: 0; }

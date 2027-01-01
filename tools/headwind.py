@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "doctrine" / "kit" / "python"))
 
-from headwind import (baseline, batches, commodities, controls, feed, fetch, food, ftm, health,  # noqa: E402,F401
+from headwind import (backtest, baseline, batches, commodities, controls, feed, fetch, food, ftm, health,  # noqa: E402,F401
                       inspection, cjeu, markets, minerals, minerals_world, names, pinksheet, releases, sanctions, scotus,
                       screening, tariffs,
                       trade, uksc, unpress, stats)
@@ -1068,6 +1068,14 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
     def dump(obj) -> str:
         return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
 
+    # The batch rule over every dated batch of the lists as last read, from the state the two lanes keep.
+    def kept(name: str) -> dict:
+        p = root / "data" / "state" / name
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+    tested = backtest.run(kept("sanctions_index.json"), kept("screening_index.json"))
+    page["batch_backtest"] = backtest.summary(tested)
+
     files = {
         "data/snapshot.json": dump(page),
         "data/feed.geojson": dump(feed_doc),
@@ -1110,6 +1118,7 @@ def build_site(root: Path = ROOT, snapshot: dict | None = None, publish_state: b
                         for l in sanctions.DATED_VESSEL_LISTS},
             **(snap.get("vessel_lead") or {})}),
         "data/list-changes.json": dump(list_changes(snap)),
+        "data/batch-backtest.json": dump({"generated_at": snap["generated_at"], "method_version": feed.METHOD, **tested}),
         "data/question_drafts.json": dump({"note": "Drafts only. Nothing here is registered in Verdict.",
                                            "drafts": snap.get("question_drafts") or []}),
     }

@@ -20,7 +20,7 @@ from tic_doctrine import CONTRACT, __version__ as KIT_VERSION, geo  # noqa: E402
 from . import batches, cjeu, contract21, controls, food, inspection, markets, pinksheet, scotus, stats, tariffs, uksc, unpress  # noqa: E402
 
 SITE = "https://headwind.theintelligence.company"
-METHOD = "headwind-1.14"
+METHOD = "headwind-1.15"
 DELTA_DAYS = 7       # a list change stays in the feed this long after Headwind saw it
 RULE_DAYS = 14       # a Federal Register document stays in the feed this long after publication
 LANGUAGE_KEY = "https://github.com/metacog-osint/tic-doctrine/blob/main/docs/language-key.md"
@@ -493,8 +493,8 @@ def _batch_ref(s: dict) -> dict | None:
             "the earlier changes Headwind saw on the list, up to " + str(batches.BATCH_WINDOW) + ", by size")
     return {"id": "headwind-designation-batch" if dated else "headwind-observed-additions", "type": "rolling",
             "version": METHOD,
-            "window": f"{what}; anomaly at z >= {stats.Z_ANOMALY:g} on the logarithm of the batch size and at least "
-                      f"{batches.BATCH_FLOOR} entries"}
+            "window": f"{what}; anomaly at z >= {stats.Z_ANOMALY:g} on the logarithm of the batch size, or above the 95th "
+                      f"percentile of the sizes, with at least {batches.BATCH_FLOOR} entries added in the change"}
 
 
 VESSELS_IN_TEXT = 25

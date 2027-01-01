@@ -902,7 +902,8 @@ def check_size(list_id: str, index: dict, prev_index: dict | None) -> None:
         raise ValueError(f"{list_id}: {len(index)} entries against {len(prev_index)} before; not reported as delistings")
 
 
-TURNOVER_LIMIT = 0.3    # more of a list than this added, removed or changed in one reading: the file changed, not the list
+TURNOVER_LIMIT = 0.3    # more of a list than this replaced, removed or changed in one reading: the file changed, not the list
+GROWTH_LIMIT = 0.5      # a list that grew by more than this in one reading; the largest true round so far was 24% (the EU's)
 UNSTATED_RISE = 0.05    # the share of entries with no type, or with no program, grew by more than this
 
 
@@ -918,21 +919,29 @@ def check_turnover(list_id: str, prev_index: dict, index: dict, d: dict | None) 
 
     When a publisher issues its entry ids anew or renames a field, every entry reads as removed and added, or as
     changed to "unknown" or "none stated". The size checks pass, the false change would be published and the new
-    reading would become the baseline. So a reading in which more than TURNOVER_LIMIT of the list was added,
-    removed, re-keyed or changed, or in which the share of entries without a type or without a program grew by more
-    than UNSTATED_RISE, raises ValueError: the list keeps its last reading and shows the error, like a download cut
-    short (check_size). `d` is delta()'s result for the two readings. In the record to 9 Dec 2026 the largest true
-    change in one reading was 2.5% of a list (the EU's, 7 Dec); the two largest of all, 19% and 56% of the EU's list
-    on 20 and 26 Nov, were its names printed in another order and no change to the list. A held list is released by
-    hand (HEADWIND_REBASELINE, tools/headwind.py)."""
+    reading would become the baseline. So a reading in which more than TURNOVER_LIMIT of the list was removed,
+    re-keyed, changed or replaced (an entry added for each one removed), or in which the share of entries without a
+    type or without a program grew by more than UNSTATED_RISE, raises ValueError: the list keeps its last reading and
+    shows the error, like a download cut short (check_size). `d` is delta()'s result for the two readings.
+
+    Entries added with none removed are what a large true round looks like, and not what new entry ids look like, so
+    they are held only above GROWTH_LIMIT. The EU's round of 12 Oct 2026 (1,569 added and 3 removed on 16 Dec) was
+    24.4% of its list, and a round a quarter larger would have been held under one limit for everything. The next
+    largest true change in the record was 2.5% (the EU's, 7 Dec); two others, 19% and 56% of the EU's list on 20 and
+    26 Nov, were its names printed in another order and no change to the list. A held list is released by hand
+    (HEADWIND_REBASELINE, tools/headwind.py)."""
     n = len(prev_index)
     if not n:
         return
     if d:
-        moved = d["added"] + d["removed"] + d["rekeyed"] + d["changed"] + d.get("vessel_details_only", 0)
+        grew = max(0, d["added"] - d["removed"])
+        moved = (d["added"] - grew) + d["removed"] + d["rekeyed"] + d["changed"] + d.get("vessel_details_only", 0)
         if moved > n * TURNOVER_LIMIT:
-            raise ValueError(f"{list_id}: {moved} entries read as added, removed or changed against {n} in the "
+            raise ValueError(f"{list_id}: {moved} entries read as replaced, removed or changed against {n} in the "
                              f"reading before; held as a change in the file, not reported as list changes")
+        if grew > n * GROWTH_LIMIT:
+            raise ValueError(f"{list_id}: {grew} more entries than the {n} in the reading before; held as a change in "
+                             f"the file, not reported as list changes")
     before, now = _unstated(prev_index), _unstated(index)
     for what in before:
         if now[what] / max(1, len(index)) - before[what] / n > UNSTATED_RISE:

@@ -1,4 +1,4 @@
-# Headwind method (`headwind-1.10`)
+# Headwind method (`headwind-1.15`)
 
 ## Purpose
 Headwind has two strands.
@@ -154,10 +154,13 @@ list gives them, because the IMO number is how a vessel is matched elsewhere.
 - **A broken download is not a delisting.** A list that parses short, or that loses more than half
   its entries, fails the lane and keeps the last good copy.
 - **A changed file is not a changed list** (`headwind-1.11`, 9 Dec 2026). A reading in which more than 30% of a
-  sanctions list reads as added, removed, re-keyed or changed, or in which the share of entries with no type or no
-  program stated grew by more than 5 points, is held: the list keeps its last reading, its row says why, and nothing
-  is reported. That is what a publisher issuing its entry ids anew, or renaming a field of its file, looks like. In
-  the record to 9 Dec 2026 the largest true change in one reading was 2.5% of a list. A held list stays held until
+  sanctions list reads as removed, re-keyed, changed or replaced (an entry added for each one removed), or in which
+  the share of entries with no type or no program stated grew by more than 5 points, is held: the list keeps its last
+  reading, its row says why, and nothing is reported. That is what a publisher issuing its entry ids anew, or renaming
+  a field of its file, looks like. Since `headwind-1.15` the entries a list gained beyond those it lost have a limit of
+  their own, 50% of the list, because a large true round looks like that: the EU's file gained 1,569 entries on 16 Dec
+  2026, 24.4% of its list, and until then the 30% counted additions too. The next largest true change on record was
+  2.5% of a list. A held list stays held until
   it is released by hand (the workflow's `rebaseline_lists`, or `HEADWIND_REBASELINE`): that run's reading becomes
   the list's baseline and no change is reported against the reading before. The screening lists (trade.gov's
   Consolidated Screening List) are held the same way, list by list (17 Dec 2026): more than 25% of a list read as
@@ -591,11 +594,36 @@ table (`country_view` in the snapshot) sets them next to the local food reading;
 A list change is a measurement of what Headwind saw change. Since `headwind-1.6` it is also scored: each
 designation date among the entries it adds is a batch, sized from the publisher's own dates in the same file (EU,
 UK, UN, and trade.gov's screening lists), and judged against the list's 60 earlier designation dates with the robust
-z on the logarithm of the size. Unusual at z >= 3.5 and at least 10 entries; a smaller or ordinary batch stays
-routine. The item carries the largest batch, the highest z and that batch's `flag_rate`. OFAC's file has no designation dates, so its batch is what Headwind saw added at once, against the earlier
+z on the logarithm of the size. A batch is unusual at z >= 3.5, or (since `headwind-1.15`, 1 Jan 2027) when it is
+larger than the 95th percentile of those earlier sizes, and in either case only with at least 10 entries, at least 10
+of them added in the change itself. A smaller or ordinary batch stays routine. The last condition keeps one corrected
+entry that carries an old date from marking its whole round again. The item carries the largest batch, the highest z
+and that batch's `flag_rate`, which counts both rules. OFAC's file has no designation dates, so its batch is what Headwind saw added at once, against the earlier
 changes Headwind itself saw (no baseline until 24 are kept). Past batches are counted from the current file, so
 entries since removed are missing from them. The item stays an observation with no probability; no indicator id is
 attached.
+
+**Why there are two rules.** On 16 December 2026 the EU's file gained 1,569 entries of its round of 12 October, the
+largest on that list. The rule was then z alone. It scored the round at 3.16 and left it routine, because the EU's
+ordinary batches run from 1 entry to about 200, and with a spread that wide z reaches 3.5 only near 2,900 entries. The
+change stays in the record as it was scored.
+
+**The back-test** (`headwind/backtest.py`, `data/batch-backtest.json`) runs both rules over every dated batch of each
+list with at least 24 scored batches, on every build. Nothing outside the lists says which rounds were large, so the
+yardstick is the list itself: the largest 2% of its scored batches, at least three. On the lists as read on 1 January
+2027 (the EU's, the UK's, Canada's and Japan's, the Entity List and the Denied Persons List; 1,611 batches), z alone
+marked 4 of the 44 largest rounds and 8 other batches. Both rules together mark 39 of the 44 and 53 others, about one
+batch in 30. Four limits hold:
+
+- Removed entries are missing from past batches, so an older batch can look smaller than it was.
+- The yardstick looks back from today, so a batch that was the largest of its time can count as a false alarm.
+- The rank rule was chosen after the miss and with these lists in view. It is not a test on new data.
+- Each batch is scored as if it reached the file whole.
+
+From 17 November to 21 December 2026 Headwind recorded 22 changes with a batch that could be scored. Replayed over them,
+the two rules mark two: the EU's of 16 December, and one on the Denied Persons List of 30 November, where 36 entries of
+one date came as 33 others went. That second one looks like orders issued again and not like a new round. Three more
+would be marked without the condition on entries added, each a single entry with the date of an old large round.
 
 ## Screening lists
 The same measure, applied to each list in the US International Trade Administration's Consolidated
