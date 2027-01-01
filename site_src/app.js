@@ -348,14 +348,18 @@
       return c;
     }
     function counts(o) { return Object.keys(o || {}).slice(0, 6).map(function (k) { return country(k) + " " + o[k]; }).join(", "); }
+    function batchWhy(x) {   // which rule marked a batch (headwind/batches.py); one marked before headwind-1.15 met z
+      var words = { z: "z of 3.5 or more", rank: "larger than 95% of them" };
+      return x.anomaly ? ", unusual: " + (x.rules || ["z"]).map(function (r) { return words[r]; }).join(" and ") : "";
+    }
     function batchLine(lines, d) {
       var b = d.batches || [];
       if (!b.length) { return; }
       lines.push("Designation batches: " + b.map(function (x) {
         var z = x.z === null || x.z === undefined ? "no baseline yet" : "z " + zText(x.z);
         return x.basis === "designation date"
-          ? x.date + ", " + x.size + " entries with that date (" + x.added + " in this change; " + z + " against " + x.baseline_n + " earlier dates" + (x.anomaly ? ", unusual" : "") + ")"
-          : x.added + " added at once (" + z + " against " + x.baseline_n + " earlier changes Headwind saw" + (x.anomaly ? ", unusual" : "") + ")";
+          ? x.date + ", " + x.size + " entries with that date (" + x.added + " in this change; " + z + " against " + x.baseline_n + " earlier dates" + batchWhy(x) + ")"
+          : x.added + " added at once (" + z + " against " + x.baseline_n + " earlier changes Headwind saw" + batchWhy(x) + ")";
       }).join("; ") + ".");
     }
     // headwind-1.9: people and organizations named, as the publisher prints them. A removed entry is no longer on
@@ -428,6 +432,26 @@
         : d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "");
       return '<div class="row"><div class="row-title"><span>' + kindBadge("list") + esc(head) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(lines.join(" ")) + "</div>" + named(d) + "</div>";
     }).join("") || (lists.length ? emptyText(emptyState(s, LISTS, "list changes in the last 30 days of readings")) : "");
+
+    // The batch rule run over each list's own past (headwind/backtest.py), old rule beside new.
+    var bt = s.batch_backtest || {}, done = (bt.lists || []).filter(function (l) { return l.tested; });
+    if (done.length) {
+      var was = bt.total.result.z, is = bt.total.result.z_or_rank, miss = bt.missed;
+      document.getElementById("batch-test-note").innerHTML = esc("On 16 December 2026 the EU's file gained " + miss.added.toLocaleString() +
+        " entries of its round of 12 October, the largest on that list, and Headwind's rule at the time left it unmarked (z " + miss.z +
+        "). The rule now also marks a batch larger than 95% of the 60 before it. Run over " + bt.total.scored.toLocaleString() + " past batches on " +
+        done.length + (done.length === 1 ? " list that dates its" : " lists that date their") + " entries, it finds " + is.hits + " of the " + bt.total.large + " largest rounds, where the earlier rule found " +
+        was.hits + ". It also marks " + is.false_alarms + " batches that are not among the largest, where the earlier rule marked " + was.false_alarms + ". ") +
+        '<a href="data/batch-backtest.json">Every batch marked or missed</a>.';
+      table("batch-test-table", ["List", "Batches scored", "Largest rounds", "Found, earlier rule", "Found, rule now", "False alarms, earlier rule", "False alarms, rule now"],
+        done.map(function (l) {
+          var a = l.result.z, b = l.result.z_or_rank;
+          return [esc(l.name), esc(l.scored), esc(l.large + " (" + l.large_from + " entries or more)"), esc(a.hits), esc(b.hits), esc(a.false_alarms), esc(b.false_alarms)];
+        }));
+      document.getElementById("batch-test-limits").textContent = bt.yardstick + " " + bt.limits.join(" ");
+    } else {
+      document.getElementById("batch-test-note").textContent = "No list with dated entries has been read yet.";
+    }
 
     var up = s.un_press || {}, ur = s.un_committee_releases || [];
     document.getElementById("un-releases").innerHTML = (ur.length ? '<p class="small muted">' + ur.map(function (r) {

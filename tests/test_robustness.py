@@ -274,6 +274,22 @@ class TestListHeldOnFileChange(unittest.TestCase):
         self.assertEqual(d["removed"], 1)
         sanctions.check_turnover("uk-sanctions", {}, old, None)                 # a first reading has nothing to turn over
 
+    def _grown(self, kept, removed, added):
+        old = {f"a{i}": ["entity", ["Russia"]] for i in range(kept + removed)}
+        new = {**{k: v for k, v in list(old.items())[removed:]}, **{f"b{i}": ["entity", ["Russia"]] for i in range(added)}}
+        return old, new, sanctions.delta("eu-fsf", old, new, self.AT, None)
+
+    def test_a_large_round_is_not_held_and_new_entry_ids_are(self):
+        # The EU's on 16 Dec 2026, to scale: 1,569 added and 3 removed of 6,443.
+        for kept, removed, added in ((6440, 3, 1569), (1000, 0, 450)):
+            sanctions.check_turnover("eu-fsf", *self._grown(kept, removed, added))
+        for kept, removed, added, words in ((1000, 0, 501, "more entries than"), (800, 200, 200, "read as replaced"),
+                                            (600, 400, 0, "read as replaced, removed"), (840, 160, 500, "read as replaced")):
+            with self.assertRaises(ValueError) as held:
+                sanctions.check_turnover("eu-fsf", *self._grown(kept, removed, added))
+            self.assertIn(words, str(held.exception))
+            self.assertIn("held as a change in the file", str(held.exception))
+
     def test_entries_losing_their_type_hold_the_list_below_the_turnover_limit(self):
         old = {str(i): ["entity", ["Russia"]] for i in range(100)}
         new = {k: (["unknown", v[1]] if int(k) < 10 else v) for k, v in old.items()}    # a new type word, 10 entries
