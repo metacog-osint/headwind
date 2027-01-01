@@ -65,15 +65,30 @@ h3.sub { margin: 18px 0 4px; font-size: 1rem; }
 .badge-warn { background: var(--warn-bg); color: var(--warn); }
 .muted { color: var(--muted); }
 .small { font-size: 0.84rem; }
-.foot { padding: 24px 0; border-top: 1px solid var(--border); margin-top: 24px; }
+.foot { padding: 24px 18px; border-top: 1px solid var(--border); margin-top: 24px; }
 @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-#screening-table td:first-child { white-space: normal; min-width: 180px; }
-#minerals-table td:last-child { white-space: normal; min-width: 240px; }
-th { color: var(--muted); font-weight: 600; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+td { white-space: nowrap; }
+td.wraps { white-space: normal; }
+@media (min-width: 601px) { #country-table { table-layout: fixed; } } /* one long note must not take the other columns' width */
+th { color: var(--muted); font-weight: 600; vertical-align: bottom; }
 tr:last-child td { border-bottom: none; }
+/* On a phone the tables narrow their cells, and the widest (six to eight columns of text) show each row as a short
+   list: the first cell, then each column's name beside its value. */
+@media (max-width: 600px) {
+  table { font-size: 0.76rem; }
+  th, td { padding: 6px 3px; }
+  td.wraps-narrow { white-space: normal; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) :is(tbody, tr, td) { display: block; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) { display: block; font-size: 0.86rem; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) td { border: none; padding: 1px 4px; white-space: normal; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) td:first-child { font-weight: 600; }
+  :is(#country-table, #wfp-table, #world-table, #trade-table) td:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
+}
 .row-title { gap: 12px; }
 .two > *, .card { min-width: 0; }
 .top-row { flex-wrap: wrap; gap: 6px 12px; }
