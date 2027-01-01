@@ -58,6 +58,18 @@
   }
   function plainErrors(list) { return list.map(plainError).join("; "); }
   function rate(v) { return v === null || v === undefined ? "" : Math.round(v * 100) + "%"; }
+  // Where an item comes from, in plain words: a series Headwind measures against its own past, a government's or a
+  // court's own publication, a filing not yet published, or a publisher's calendar.
+  var SOURCE_KIND = {
+    measured: ["Measured", "Headwind's reading of a published price or rate against its own past changes"],
+    list: ["Official list", "The change between two of Headwind's readings of the publisher's own list"],
+    record: ["Official record", "The publisher's own document, as titled"],
+    court: ["Official record", "The court's own decision, as the court lists it; not summarized here"],
+    filed: ["Filed, not yet published", "On public inspection at the Office of the Federal Register before publication"],
+    signed: ["Signed, not yet published", "On the White House's site, not yet in the Federal Register"],
+    scheduled: ["Scheduled", "The publisher's own calendar; dates can move"]
+  };
+  function kindBadge(k) { var s = SOURCE_KIND[k]; return s ? '<span class="badge" title="' + esc(s[1]) + '">' + esc(s[0]) + "</span> " : ""; }
   // Readings whose change is a new unit or currency in the source's file, not a move (headwind/stats.py UNIT_JUMP).
   function heldNote(s, food, names) {
     var bits = [];
@@ -170,7 +182,7 @@
 
     var an = [], far = null;
     // Each unusual reading, and the one furthest from its own normal (largest |z|) for today's reading.
-    function add(text, z) { an.push(text); if (typeof z === "number" && (!far || Math.abs(z) > Math.abs(far.z))) { far = { text: text, z: z }; } }
+    function add(text, z, kind) { an.push({ text: text, kind: kind || "measured" }); if (typeof z === "number" && (!far || Math.abs(z) > Math.abs(far.z))) { far = { text: text, z: z }; } }
     // One common move against the dollar (10 or more currencies unusual the same way) is one line, not one per currency.
     var common = fx.filter(function (f) { return f.common_move; });
     if (common.length) {
@@ -181,12 +193,12 @@
     en.forEach(function (e) { if (e.anomaly) { add(e.name + ": " + pct(e.change_pct) + " in 5 trading days, z " + zText(e.z), e.z); } });
     fao.forEach(function (c) { if (c.anomaly) { add(c.name + " (" + c.period + "): " + pct(c.change_pct) + " on the month, z " + zText(c.z) + foodRules(c), c.z); } });
     ps.forEach(function (c) { if (c.anomaly) { add(c.name + " (" + c.period + "): " + pct(c.change_pct) + " on the month, z " + zText(c.z), c.z); } });
-    (s.sanctions || []).concat(s.screening || []).forEach(function (d) { if (d.anomaly) { an.push(d.list_name + ": a designation batch larger than the list's usual (" + (d.national ? d.national.added + " national" : d.added) + " added, seen " + String(d.detected_at).slice(0, 10) + ")"); } });
+    (s.sanctions || []).concat(s.screening || []).forEach(function (d) { if (d.anomaly) { add(d.list_name + ": a batch of new listings larger than the list's usual (" + (d.national ? d.national.added + " national" : d.added) + " added, seen " + String(d.detected_at).slice(0, 10) + ")", null, "list"); } });
     fresh.forEach(function (w) { if (w.anomaly) { add((names[w.country] || w.country) + ": local food prices " + pct(w.median_change_pct) + " in 3 months, z " + zText(w.z) + foodRules(w), w.z); } });
     (s.fx_official || []).forEach(function (o) { if (o.anomaly) { add((names[o.country] || o.country) + ": official exchange rate " + Math.abs(o.change_pct).toFixed(1) + "% " + o.direction + " against the US dollar in " + o.period + ", z " + zText(o.z), o.z); } });
     (s.market_fx || []).forEach(function (w) { if (w.anomaly) { add((names[w.country] || w.country) + ": " + (w.unofficial ? "unofficial " : "") + "market exchange rate " + Math.abs(w.median_change_pct).toFixed(1) + "% " + w.direction + " against the US dollar in " + w.period + ", z " + zText(w.z), w.z); } });
     document.getElementById("anomalies").innerHTML = an.length
-      ? an.map(function (t) { return '<div class="row">' + esc(t) + "</div>"; }).join("")
+      ? an.map(function (t) { return '<div class="row">' + kindBadge(t.kind) + esc(t.text) + "</div>"; }).join("")
       : emptyText(emptyState(s, UNUSUAL, "readings outside their normal range"));
 
     // Today's reading (tic-shell): from this collection, no fixed counts; "unusual" is against each series' own past.
@@ -208,23 +220,24 @@
     }).join("");
     if (T && T.renderAll) { T.renderAll(document.querySelector("main")); }
 
-    table("fx-table", ["Currency", "Per US dollar", "5-day change", "z", "Usual flag rate", "As of"], fx.map(function (f) {
+    // "How unusual (z)" is the robust z; "How often flagged" is the series' usual flag rate (Terms on this page).
+    table("fx-table", ["Currency", "Per US dollar", "5-day change", "How unusual (z)", "How often flagged", "As of"], fx.map(function (f) {
       return [esc((names[f.country] || (f.currency === "EUR" ? "Euro area" : "")) + " " + f.currency) + flag(f.anomaly), esc(Number(f.per_usd).toPrecision(5)),
         esc(Math.abs(f.change_pct).toFixed(1) + "% " + f.direction), esc(zText(f.z)), esc(rate(f.flag_rate)), esc(f.date)];
     }));
-    table("energy-table", ["Series", "Price", "5-day change", "z", "As of"], en.map(function (e) {
+    table("energy-table", ["Series", "Price", "5-day change", "How unusual (z)", "As of"], en.map(function (e) {
       return [esc(e.name) + flag(e.anomaly), esc(Number(e.price).toFixed(2)), esc(pct(e.change_pct)), esc(zText(e.z)), esc(e.date)];
     }));
-    table("fao-table", ["Index", "Value", "On the month", "z", "Month"], fao.map(function (c) {
+    table("fao-table", ["Index", "Value", "On the month", "How unusual (z)", "Month"], fao.map(function (c) {
       return [esc(c.name) + flag(c.anomaly), esc(Number(c.value).toFixed(1)), esc(pct(c.change_pct)), esc(zText(c.z)), esc(c.period)];
     }));
-    table("pinksheet-table", ["Commodity", "Price", "On the month", "z", "Usual flag rate", "Month"], ps.map(function (c) {
+    table("pinksheet-table", ["Commodity", "Price", "On the month", "How unusual (z)", "How often flagged", "Month"], ps.map(function (c) {
       return [esc(c.name) + flag(c.anomaly) + (c.critical_list_name ? ' <span class="small muted">critical list</span>' : ""),
         esc(Number(c.value).toLocaleString(undefined, { maximumSignificantDigits: 6 }) + " " + c.unit), esc(pct(c.change_pct)),
         esc(zText(c.z)), esc(rate(c.flag_rate)), esc(c.period)];
     }));
     if (s.pinksheet_updated) { document.getElementById("ps-note").textContent += " The World Bank updated the file on " + s.pinksheet_updated + "."; }
-    table("wfp-table", ["Country", "3-month median change", "z", "Series rising", "Price series", "Markets", "Month",
+    table("wfp-table", ["Country", "3-month median change", "How unusual (z)", "Series rising", "Price series", "Markets", "Month",
       "FAO price-anomaly indicator"],
       fresh.slice().sort(function (a, b) { return (a.held ? 1 : 0) - (b.held ? 1 : 0) || b.median_change_pct - a.median_change_pct; }).map(function (w) {
         return [esc(names[w.country] || w.country) + flag(w.anomaly), esc(w.held ? "held back" : pct(w.median_change_pct)),
@@ -240,7 +253,7 @@
     table("country-table", ["Country", "Daily rate (ECB)", "Official, monthly (World Bank)", "Market, monthly (WFP)", "Market against official", "Local food, 3 months"],
       (s.country_view || []).map(function (r) {
         var d = r.daily, o = r.official, m = r.market, f = r.local_food, g = r.market_vs_official;
-        return [esc(r.name) + ((r.indicators_present || []).length ? ' <span class="badge badge-warn">' + esc(r.indicators_present.join(", ")) + "</span>" : ""),
+        return [esc(r.name) + ((r.indicators_present || []).length ? ' <span class="badge badge-warn" title="Headwind\'s indicator numbers: HW-IND-4 a currency, HW-IND-6 local food">' + esc(r.indicators_present.join(", ")) + "</span>" : ""),
           cell(d, d ? d.currency + " " + num(d.per_usd) : "", d ? pct(d.change_pct) + " in 5 days" : "", d ? d.date : "", d && d.note),
           cell(o, o ? num(o.per_usd) : "", o ? (o.held ? "change held back" : pct(o.change_pct) + " on the month") : "", o ? o.period : ""),
           cell(m, m ? (m.split ? num(m.per_usd_low) + " to " + num(m.per_usd_high) : num(m.per_usd_median)) : "", m ? (m.held ? "change held back" : pct(m.median_change_pct) + " on the month") : "", m ? m.period : "",
@@ -275,10 +288,10 @@
       var g = evGroups[k], e = g[0];
       if (g.length < 3) {
         return g.map(function (x) {
-          return '<div class="row"><div class="row-title"><span>' + esc(x.title) + '</span><span class="badge">' + esc(x.date) + "</span></div></div>";
+          return '<div class="row"><div class="row-title"><span>' + kindBadge("scheduled") + esc(x.title) + '</span><span class="badge">' + esc(x.date) + "</span></div></div>";
         }).join("");
       }
-      return '<div class="row"><div class="row-title"><span>' + esc(eventLabel(eventStem(e)) + ": " + g.length + " notices") + '</span><span class="badge">' + esc(e.date) + "</span></div>" +
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("scheduled") + esc(eventLabel(eventStem(e)) + ": " + g.length + " notices") + '</span><span class="badge">' + esc(e.date) + "</span></div>" +
         '<details class="small"><summary>Show the ' + g.length + " notices</summary>" + g.map(function (x) {
           return '<div><a href="' + href((x.source || {}).url || "") + '" rel="noopener">' + esc(x.title) + "</a></div>";
         }).join("") + "</details></div>";
@@ -413,7 +426,7 @@
       batchLine(lines, d);
       var head = nat ? d.list_name + ": " + nat.added + " national freezes added, " + nat.removed + " removed" + (nat.changed ? ", " + nat.changed + " changed" : "") + "; " + rest.added + " added and " + rest.removed + " removed restating EU and UN measures"
         : d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "");
-      return '<div class="row"><div class="row-title"><span>' + esc(head) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(lines.join(" ")) + "</div>" + named(d) + "</div>";
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("list") + esc(head) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(lines.join(" ")) + "</div>" + named(d) + "</div>";
     }).join("") || (lists.length ? emptyText(emptyState(s, LISTS, "list changes in the last 30 days of readings")) : "");
 
     var up = s.un_press || {}, ur = s.un_committee_releases || [];
@@ -426,13 +439,13 @@
     var so = s.scotus_opinions || [], st = s.scotus_tracked || [];
     document.getElementById("scotus-tracked").innerHTML = st.map(function (t) {
       var last = t.last_entry || {};
-      return '<div class="row"><div class="row-title"><span><a href="' + href(t.url || "") + '" rel="noopener">No. ' + esc(t.docket) + "</a>: " + esc((t.petitioner || "") + " v. " + (t.respondent || "")) + '</span><span class="badge">tariff authority</span></div><div class="small muted">' +
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("court") + '<a href="' + href(t.url || "") + '" rel="noopener">No. ' + esc(t.docket) + "</a>: " + esc((t.petitioner || "") + " v. " + (t.respondent || "")) + '</span><span class="badge">tariff authority</span></div><div class="small muted">' +
         esc((t.decided ? "Decided " + t.decided + ": " + (t.decision || "") + " " : "Not decided. ") + (last.date ? "Newest docket entry " + last.date + ": " + last.text : "") + (t.error ? " Not read on the last run: " + plainError(t.error) + "." : "")) + "</div></div>";
     }).join("");
     var soShown = 12;
     function soRow(o) {
-      return '<div class="row"><div class="row-title"><span><a href="' + href(o.link) + '" rel="noopener">' + esc(o.title) + "</a>, No. " + esc(o.docket) + '</span><span class="badge">' + esc(o.decided || ("posted " + String(o.posted || "").slice(0, 10))) + '</span></div><div class="small muted">' +
-        esc((o.kind === "signed" ? (o.author || "Signed opinion") : "Per curiam") + "; term 20" + o.term + ". ") + '<a href="' + href(o.docket_url) + '" rel="noopener">Docket</a></div></div>';
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("court") + '<a href="' + href(o.link) + '" rel="noopener">' + esc(o.title) + "</a>, No. " + esc(o.docket) + '</span><span class="badge">' + esc(o.decided || ("posted " + String(o.posted || "").slice(0, 10))) + '</span></div><div class="small muted">' +
+        esc((o.kind === "signed" ? (o.author || "Signed opinion") : "Per curiam (unsigned, for the whole Court)") + "; term 20" + o.term + ". ") + '<a href="' + href(o.docket_url) + '" rel="noopener">Docket</a></div></div>';
     }
     // The newest soShown opinions, then "Show all N" with a find box (tic-fold.js).
     document.getElementById("scotus-opinions").innerHTML = so.length ? '<div data-tic-fold="' + soShown + '" data-tic-fold-find>' + so.map(soRow).join("") + "</div>" +
@@ -442,7 +455,7 @@
     var uj = s.uksc_judgments || [], us = s.uksc_sitemap || {}, ujShown = 12;
     function ujRow(j) {
       var cs = j.cases || [], first = cs[0] || {};
-      return '<div class="row"><div class="row-title"><span><a href="' + href(j.judgment_pdf || first.url || "") + '" rel="noopener">' + esc(j.citation) + "</a>: " +
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("court") + '<a href="' + href(j.judgment_pdf || first.url || "") + '" rel="noopener">' + esc(j.citation) + "</a>: " +
         cs.map(function (c) { return '<a href="' + href(c.url) + '" rel="noopener">' + esc(c.title) + "</a> (" + esc(c.case_id) + ")"; }).join("; ") +
         '</span><span class="badge">' + esc(j.judgment_date) + "</span></div></div>";
     }
@@ -454,8 +467,8 @@
     var cj = s.cjeu_judgments || [], cr = s.cjeu_read || {}, cjShown = 12;
     function cjRow(j) {
       var mark = (j.selected ? ' <span class="badge">' + esc(j.selected) + "</span>" : "") +
-        (j.restrictive_measures && j.selected !== "restrictive measures" ? ' <span class="badge">restrictive measures</span>' : "");
-      return '<div class="row"><div class="row-title"><span><a href="' + href(j.url) + '" rel="noopener">' +
+        (j.restrictive_measures && j.selected !== "restrictive measures" ? ' <span class="badge" title="Restrictive measures is the EU\'s term">sanctions (restrictive measures)</span>' : "");
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("court") + '<a href="' + href(j.url) + '" rel="noopener">' +
         esc((j.cases || []).join(", ")) + "</a>: " + esc(j.parties || "parties not yet published") + " (" +
         esc(j.court + (j.formation ? ", " + j.formation : "")) + ")" + (j.language === "en" ? "" : " [" + esc(j.language || "?") + "]") +
         mark + '</span><span class="badge">' + esc(j.date) + "</span></div></div>";
@@ -489,7 +502,7 @@
       edited(lines, d);
       if (d.rekeyed) { lines.push(d.rekeyed + " came back under a new id with the same name and type, counted as the same entry."); }
       batchLine(lines, d);
-      return '<div class="row"><div class="row-title"><span>' + esc(d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "")) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(d.publisher + ". " + lines.join(" ")) + "</div>" + named(d) + "</div>";
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("list") + esc(d.list_name + ": " + d.added + " added, " + d.removed + " removed" + (d.changed ? ", " + d.changed + " changed" : "") + (d.rekeyed ? ", " + d.rekeyed + " under a new id" : "")) + flag(d.anomaly) + '</span><span class="badge">seen ' + esc(when(d.detected_at)) + '</span></div><div class="small muted">' + esc(d.publisher + ". " + lines.join(" ")) + "</div>" + named(d) + "</div>";
     }).join("") || (sl.length ? '<p class="small muted">No change seen in the last 30 days of readings. Compared since ' + esc(when(sl[0].baseline_set_at)) + ".</p>" : "");
     table("screening-table", ["List", "Publisher", "Entries", "Publisher's last update"], sl.map(function (l) {
       return ['<a href="' + href(l.url) + '" rel="noopener">' + esc(l.name) + "</a>", esc(l.publisher), esc(Number(l.total).toLocaleString() + (l.ended ? " (" + Number(l.ended).toLocaleString() + " past their end date)" : "")), esc(day(l.source_last_updated))];
@@ -544,7 +557,7 @@
       var bits = [String(r.action || "").replace(/[.;\s]+$/, "")];
       if (r.effective_on) { bits.push("effective " + r.effective_on); }
       if ((r.named_dates || []).length) { bits.push("later dates named: " + r.named_dates.join(", ")); }
-      return '<div class="row"><div class="row-title"><span><a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(String(r.published_date) > todayUtc ? "to be published " + r.published_date : r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
+      return '<div class="row"><div class="row-title"><span>' + kindBadge(String(r.published_date) > todayUtc ? "filed" : "record") + '<a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + '</a></span><span class="badge">' + esc(String(r.published_date) > todayUtc ? "to be published " + r.published_date : r.published_date) + '</span></div><div class="small muted">' + esc(bits.filter(Boolean).join("; ")) + "</div></div>";
     });
     // #rules-list carries data-tic-fold="6": the newest six, then "Show all N" (tic-fold.js).
     document.getElementById("rules-list").innerHTML = ruleRows.length ? ruleRows.join("")
@@ -553,7 +566,7 @@
     function paceLine(p, noun) {
       if (!p || p.count === undefined || p.count === null) { return ""; }
       var z = p.z === null || p.z === undefined ? "no baseline yet" : "z " + (p.z >= 0 ? "+" : "") + p.z.toFixed(1);
-      return '<div class="row"><div class="row-title"><span>' + esc(p.count + " " + noun + " from " + p.from + " to " + p.to) + "</span>" +
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("measured") + esc(p.count + " " + noun + " from " + p.from + " to " + p.to) + "</span>" +
         (p.anomaly ? '<span class="badge badge-warn">unusual</span>' : "") + '</div><div class="small muted">' +
         esc("Median of the " + p.baseline_windows + " windows before: " + p.median + "; " + z + (p.flag_rate !== null && p.flag_rate !== undefined ? "; flag rate " + p.flag_rate : "")) + "</div></div>";
     }
@@ -563,7 +576,7 @@
     });
     var years = Object.keys(hts.by_year || {}).slice(-4).map(function (y) { return y + " " + hts.by_year[y]; });
     var pending = (s.signed_actions || []).filter(function (a) { return !a.fr_document; }).map(function (a) {
-      return '<div class="row"><div class="row-title"><span><a href="' + href(a.url) + '" rel="noopener">' + esc("The White House: " + a.title) + '</a></span><span class="badge">' + esc(a.date) + '</span></div><div class="small muted">Signed; not yet in the Federal Register.</div></div>';
+      return '<div class="row"><div class="row-title"><span>' + kindBadge("signed") + '<a href="' + href(a.url) + '" rel="noopener">' + esc("The White House: " + a.title) + '</a></span><span class="badge">' + esc(a.date) + '</span></div><div class="small muted">Signed; not yet in the Federal Register.</div></div>';
     });
     document.getElementById("tariffs-list").innerHTML =
       paceLine(s.tariff_pace, "presidential tariff actions published") +
@@ -574,7 +587,8 @@
 
     var counted = {};
     (s.inspection || []).forEach(function (r) { if (r.counted_only) { counted[r.agency] = (counted[r.agency] || 0) + 1; } });
-    var stateWord = { present: "HW-IND-2 met", absent: "HW-IND-2 not met", no_data: "HW-IND-2 not measured" };
+    // HW-IND-2: a filing that comes within 14 days before a date already set (index.html, Rules).
+    var stateWord = { present: "Just before a set date (HW-IND-2)", absent: "Not just before a set date (HW-IND-2)", no_data: "Date check not run (HW-IND-2)" };
     var piRows = (s.inspection || []).filter(function (r) { return !r.counted_only; }).map(function (r) {
       var t = r.text || {}, bits = [];
       bits.push("filed " + (r.filed_at_utc ? when(r.filed_at_utc) : "in the issue of " + r.issue) + (r.publication_date ? ", to be published " + r.publication_date : ""));
@@ -586,7 +600,7 @@
       if (r.withdrawn) { bits.push("withdrawn after it was filed"); }
       if (r.text_error) { bits.push("its text could not be read"); }
       var badge = r.indicator_state ? '<span class="badge' + (r.indicator_state === "present" ? " badge-warn" : "") + '">' + esc(stateWord[r.indicator_state]) + "</span>" : "";
-      return '<div class="row"><div class="row-title"><span><a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + "</a></span>" + badge + '</div><div class="small muted">' + esc(bits.join("; ")) + "</div></div>";
+      return '<div class="row"><div class="row-title"><span>' + (r.withdrawn ? "" : kindBadge(r.publication_date && r.publication_date <= todayUtc ? "record" : "filed")) + '<a href="' + href(r.url) + '" rel="noopener">' + esc(r.agency + ": " + r.title) + "</a></span>" + badge + '</div><div class="small muted">' + esc(bits.join("; ")) + "</div></div>";
     });
     var piLane = (s.lanes || {}).inspection || {};
     var countedText = Object.keys(counted).map(function (k) { return k + " " + counted[k]; }).join(", ");

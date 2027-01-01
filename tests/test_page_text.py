@@ -96,6 +96,33 @@ class FailedSources(unittest.TestCase):
         self.assertIn("(132 runs), because the site did not answer in time", text)
 
 
+    def test_rows_say_where_they_come_from(self):
+        text = self.page({
+            "generated_at": "2027-01-01T15:50:56Z",
+            "fx": [{"currency": "MXN", "country": "MX", "per_usd": 19.2, "date": "2026-12-31", "change_pct": 3.69, "z": 4.36,
+                    "flag_rate": 0.04, "anomaly": True, "direction": "weaker"}],
+            "sanctions": [{"list_name": "EU list", "added": 2, "removed": 0, "detected_at": "2026-12-16T21:16:26Z"}],
+            "scotus_opinions": [{"title": "A v. B", "docket": "25-1", "decided": "2026-12-01", "term": "26"}],
+            "controls": [{"agency": "BIS", "title": "Out", "published_date": "2026-12-30"},
+                         {"agency": "BIS", "title": "Coming", "published_date": "2027-01-04"}],
+            "signed_actions": [{"title": "An Order", "date": "2026-12-30"}],
+            "events": [{"id": "e", "date": "2027-01-27", "title": "A rate decision"}]})
+        text = re.sub(r"<[^>]+>", "", text)
+        for row in ("Measured MXN (MXN): 3.7% weaker", "Official list EU list: 2 added", "Official record A v. B",
+                    "Official record BIS: Out", "Filed, not yet published BIS: Coming",
+                    "Signed, not yet published The White House: An Order", "Scheduled A rate decision"):
+            self.assertIn(row, text)
+        self.assertIn("How unusual (z)", text)
+        self.assertIn("How often flagged", text)
+
+
+class UkNames(unittest.TestCase):
+    def test_the_page_says_where_uk_names_are_shown_and_where_they_are_left_out(self):
+        html = " ".join((SITE / "index.html").read_text(encoding="utf-8").split())
+        self.assertIn("The change list shows names as the UK publishes them, for 30 days. The downloadable export leaves "
+                      "UK individuals out, because the Open Government Licence does not cover personal data.", html)
+
+
 class Layout(unittest.TestCase):
     def test_each_cell_carries_its_columns_name(self):
         self.assertIn("data-label", APP)

@@ -55,6 +55,7 @@ body {
 .tile .k { display: block; font-size: 0.78rem; color: var(--muted); }
 .tile .v { font-size: 1.25rem; font-weight: 600; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+.card-head li, .card-head p { overflow-wrap: anywhere; } /* a credit's long address must not widen a phone's page */
 .card-head h2 { margin: 0 0 4px; font-size: 1.1rem; }
 h3.sub { margin: 18px 0 4px; font-size: 1rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -79,7 +80,8 @@ tr:last-child td { border-bottom: none; }
    list: the first cell, then each column's name beside its value. */
 @media (max-width: 600px) {
   table { font-size: 0.76rem; }
-  th, td { padding: 6px 3px; }
+  th, td { padding: 6px 2px; }
+  th { font-size: 0.7rem; letter-spacing: -0.01em; }
   td.wraps-narrow { white-space: normal; }
   :is(#country-table, #wfp-table, #world-table, #trade-table) :is(tbody, tr, td) { display: block; }
   :is(#country-table, #wfp-table, #world-table, #trade-table) { display: block; font-size: 0.86rem; }

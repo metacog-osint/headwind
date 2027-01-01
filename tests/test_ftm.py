@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import copy
 import gzip
+import html
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -280,7 +282,23 @@ class Attribution(unittest.TestCase):
         self.assertEqual(page, ftm.sources_html(statuses))
         for a in ftm.all_attributions(c["lists"]):
             self.assertIn(f'href="{a["licence_url"]}"', page)
-        self.assertEqual(page.count("<li>"), len(ftm.LISTS) + 4)
+        self.assertEqual(page.count("<li>"), len(ftm.LISTS))
+        self.assertEqual(page.count("<tr><td"), 4)                  # the screening lists, one row each
+
+    def test_every_credit_is_on_the_page_word_for_word(self):
+        _, c = _state()
+        page = ftm.sources_html(c["lists"])
+        text = html.unescape(re.sub(r"<[^>]+>", "", page))
+        credits = ftm.all_attributions(c["lists"])
+        self.assertEqual(len(credits), len(ftm.LISTS) + 4)
+        for a in credits:
+            for part in (a["title"], a["publisher"], f"Licence: {a['licence']}. {a['statement']}",
+                         "Changed: " + a["changes"][len(ftm.CHANGES_ALL):].strip()):
+                self.assertIn(part, text, a["list"])
+            self.assertIn(f'href="{html.escape(a["source"][0])}"', page)
+        self.assertIn(ftm.CHANGES_ALL, text)
+        # The text the screening lists share is printed once, not once a list.
+        self.assertEqual(text.count(ftm.SCREENING["statement"]), 1)
 
     def test_main_writes_notes(self):
         s, c = _state()
