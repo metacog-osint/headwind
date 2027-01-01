@@ -57,26 +57,35 @@
       unusual only when the move is far outside that range. These are measurements, not forecasts and not investment
       advice. A second strand lists the decisions of the US and UK Supreme Courts and the EU's courts as the courts
       publish them.</p>
-    <p class="small muted caveat">Unusual means far outside a series' own past changes; it is not a warning or a
-      prediction. <a href="https://github.com/metacog-osint/headwind/blob/main/doctrine/method.md">How Headwind measures it</a>.</p>
+    <p class="small muted caveat"><a href="https://theintelligence.company/glossary/#unusual">Unusual</a> means far outside a series' own past changes; it is not a warning or a
+      prediction. Each item says where it comes from: <strong>Measured</strong> (a price or rate Headwind compares with
+      its own past), <strong>Official list</strong> or <strong>Official record</strong> (a government's or court's own
+      publication), <strong>Filed</strong> or <strong>Signed, not yet published</strong>, or <strong>Scheduled</strong>
+      (a publisher's own calendar). <a href="https://github.com/metacog-osint/headwind/blob/main/doctrine/method.md">How Headwind measures it</a>.</p>
     <details class="more terms" id="terms">
       <summary>Terms on this page</summary>
       <dl>
-        <dt>z, robust z</dt><dd>How far the latest change sits from the series' usual changes, counted from their median
+        <dt><a href="https://theintelligence.company/glossary/#z-score">z</a>, robust z</dt><dd>How far the latest change sits from the series' usual changes, counted from their median
           in units of their typical spread (the median absolute deviation, scaled). z +5.13 is far above usual; 3.5 or
           more is marked unusual. Each z is shown beside the change itself.</dd>
         <dt>95th percentile</dt><dd>A rise larger than 95 of every 100 of the series' past changes.</dd>
+        <dt>How often flagged</dt><dd>The share of this series' own past readings that the same rule would have marked
+          unusual. 2% means about 2 in every 100.</dd>
         <dt>HW-IND-4, HW-WP-2</dt><dd>Headwind's own indicator and warning-problem numbers, listed in its
           <a href="https://github.com/metacog-osint/headwind/blob/main/doctrine/indicators.json">indicator register</a>
           (HW-IND-4 is a currency, HW-IND-6 local food).</dd>
         <dt>EUR, MXN, ILS</dt><dd>Three-letter currency codes (ISO 4217), shown beside the country.</dd>
-        <dt>OFAC, SDN</dt><dd>The US Treasury's Office of Foreign Assets Control and its Specially Designated Nationals
-          list.</dd>
+        <dt><a href="https://theintelligence.company/glossary/#ofac">OFAC</a>, SDN</dt><dd>The US Treasury's Office of Foreign Assets Control and its Specially Designated Nationals
+          list, which is a <a href="https://theintelligence.company/glossary/#sanctions-list">sanctions list</a>.</dd>
+        <dt>Designation batch</dt><dd>The entries a list gives one designation date, or the entries added between two of
+          Headwind's readings when the list gives no dates.</dd>
+        <dt>Restrictive measures</dt><dd>The EU's own term for its sanctions.</dd>
         <dt>SDGT, IRAN-EO13902, IFSR</dt><dd>Sanctions programmes, as each list prints them: Specially Designated
           Global Terrorist; a US executive order by number; the Iranian Financial Sanctions Regulations; UKR, the EU's
           regime on actions undermining Ukraine's territorial integrity. France's list
           prints its regimes in French, where UE means an EU regime.</dd>
-        <dt>BIS, ITA, USTR, USITC</dt><dd>The US Commerce Department's Bureau of Industry and Security and its
+        <dt><a href="https://theintelligence.company/glossary/#bis">BIS</a>, ITA, USTR, USITC</dt><dd>The US Commerce Department's Bureau of Industry and Security (which runs
+          US <a href="https://theintelligence.company/glossary/#export-control">export controls</a>) and its
           International Trade Administration; the Office of the US Trade Representative; the US International Trade
           Commission.</dd>
         <dt>Section 232, Section 301</dt><dd>US laws under which the government acts on imports for national security
@@ -85,7 +94,9 @@
         <dt>ECB, EIA, FAO, WFP, FOMC</dt><dd>The European Central Bank; the US Energy Information Administration; the
           UN Food and Agriculture Organization; the World Food Programme; the Federal Reserve's Federal Open Market
           Committee, which sets US interest rates.</dd>
-        <dt>IMO number</dt><dd>A ship's permanent seven-digit number from the International Maritime Organization.</dd>
+        <dt><a href="https://theintelligence.company/glossary/#imo-number">IMO number</a>, MMSI</dt><dd>A ship's permanent seven-digit number from the International Maritime Organization, and
+          the ship's radio identity number, which can change.</dd>
+        <dt>Per curiam</dt><dd>An opinion of the whole court, signed by no single judge.</dd>
         <dt>[2026] UKSC 36, UKSC/2025/0067</dt><dd>A UK Supreme Court judgment's citation, and a case's own number.</dd>
       </dl>
     </details>
@@ -97,7 +108,7 @@
   <div id="sec-unusual" data-tab-label="Unusual">
   <section class="card" aria-labelledby="an-h">
     <div class="card-head"><h2 id="an-h">Outside the normal range</h2>
-      <p class="muted small">Robust z of 3.5 or more against the series' own history, and a move above the lane's floor. Local food prices and FAO food indices are also listed when they rise above the 95th percentile of their own past changes, or rise six months in a row, even with a lower z, when the move is above the lane's floor; each such item says which rule fired. Sanctions and screening lists appear when a designation batch is larger than the list's usual. z is shown to two decimals, so a z just under 3.5 is not rounded up to it.</p></div>
+      <p class="muted small">Robust z of 3.5 or more against the series' own history, which means a move far larger than the series' usual moves, and a move above the lane's floor, the smallest that counts for that kind of series. Local food prices and FAO food indices are also listed when they rise above the 95th percentile of their own past changes, or rise six months in a row, even with a lower z, when the move is above the lane's floor; each such item says which rule fired. Sanctions and screening lists appear when a designation batch is larger than the list's usual. z is shown to two decimals, so a z just under 3.5 is not rounded up to it.</p></div>
     <div id="anomalies"></div>
   </section>
 
@@ -179,8 +190,9 @@
         entities (the format OpenSanctions and Aleph read): a listed party and a Sanction linking it to its list, one
         JSON entity per line, in the release <a href="https://github.com/metacog-osint/headwind/releases/tag/entities">entities</a>
         with a file giving each list's terms. Left out: the UN Security Council's list (its terms withhold
-        redistribution) and
-        individuals on the UK list (the Open Government Licence does not cover personal data). A screening-list
+        redistribution) and individuals on the UK list. The change list shows names as the UK publishes them, for 30
+        days. The downloadable export leaves UK individuals out, because the Open Government Licence does not cover
+        personal data. A screening-list
         entry whose end date has passed (most of them Denied Persons List orders that have ended) carries its start
         and end dates and no topic, so it does not read as a current listing.</p>
       <!-- ftm-sources --></div>
@@ -218,7 +230,7 @@
         four documents or three revisions. Actions the White House has signed that the Federal Register does not
         yet carry are listed apart.</p>
       <div id="tariffs-list"></div>
-      <h3 class="sub" id="pi-h">Filed for public inspection</h3>
+      <h3 class="sub" id="pi-h">Filed, not yet published (public inspection)</h3>
       <p class="muted small">Filings by BIS, OFAC and USTR at the Office of the Federal Register, open to the public a
         business day or more before they are published, kept for 30 days. HW-IND-2 is met when a BIS or USTR stay,
         suspension, extension or Entity List filing comes within 14 days before a date that an earlier document of
@@ -342,7 +354,8 @@
     <a href="data/baseline.json">Country baselines (JSON)</a>
     <a href="data/minerals.json">Minerals (JSON)</a>
     <a href="https://github.com/metacog-osint/headwind/releases/tag/entities">List entities (FollowTheMoney)</a>
-    <a href="https://github.com/metacog-osint/headwind">Source code</a></nav>
+    <a href="https://github.com/metacog-osint/headwind">Source code</a>
+    <a href="https://theintelligence.company/glossary/">Plain-language glossary</a></nav>
   <p class="subscribe">Subscribe: <a href="feeds/feed.xml">every new item and level change</a> (Atom;
     <a href="feeds/feed.json">JSON Feed</a>), <a href="feeds/anomalies.xml">anomalies only</a>, or one kind of item:
     <a href="feeds/kind/fx.xml">currencies</a>, <a href="feeds/kind/food.xml">food prices</a>,

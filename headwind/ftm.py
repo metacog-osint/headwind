@@ -419,16 +419,34 @@ def release_notes(about: dict) -> str:
 
 
 def sources_html(screening_lists) -> str:
-    """The site's list of the export's sources (site_src/index.html, `<!-- ftm-sources -->`), from the same table."""
-    rows = []
+    """The site's list of the export's sources (site_src/index.html, `<!-- ftm-sources -->`), from the same table.
+    Lists whose licence, statement and changes are word for word the same (the US screening lists) share one table,
+    with that text above it and a row for each list's name, publisher and source. Every other list is its own line."""
+    def terms(a):
+        return (f'Licence: <a href="{html.escape(a["licence_url"])}">{html.escape(a["licence"])}</a>. '
+                f'{html.escape(a["statement"])} Changed: {html.escape(a["changes"][len(CHANGES_ALL):].strip())}')
+
+    def source(a):
+        return f'<a href="{html.escape(a["source"][0])}">Source</a>'
+
+    same: dict[str, list[dict]] = {}
     for a in all_attributions(screening_lists):
-        own = a["changes"][len(CHANGES_ALL):].strip()
-        rows.append(f'<li><b>{html.escape(a["title"])}</b>, {html.escape(a["publisher"])}. '
-                    f'<a href="{html.escape(a["source"][0])}">Source</a>. Licence: '
-                    f'<a href="{html.escape(a["licence_url"])}">{html.escape(a["licence"])}</a>. '
-                    f'{html.escape(a["statement"])} Changed: {html.escape(own)}</li>')
+        same.setdefault(terms(a), []).append(a)
+    rows, tables = [], []
+    for text, group in same.items():
+        if len(group) == 1:
+            a = group[0]
+            rows.append(f'<li><b>{html.escape(a["title"])}</b>, {html.escape(a["publisher"])}. {source(a)}. {text}</li>')
+            continue
+        tables.append(
+            f'<p>The same terms and changes hold for each of the {len(group)} lists in this table. {text}</p>'
+            '<table class="credits"><thead><tr><th scope="col">List</th><th scope="col">Publisher</th>'
+            '<th scope="col">Where it is read</th></tr></thead><tbody>'
+            + "".join(f'<tr><td class="wraps">{html.escape(a["title"])}</td><td class="wraps">{html.escape(a["publisher"])}'
+                      f'</td><td>{source(a)}</td></tr>' for a in group) + "</tbody></table>")
     return ('<details class="small"><summary>Sources, licences and changes, list by list</summary>'
-            f'<p>Changed on every list: {html.escape(CHANGES_ALL)}</p><ul>' + "".join(rows) + "</ul></details>")
+            f'<p>Changed on every list: {html.escape(CHANGES_ALL)}</p><ul>' + "".join(rows) + "</ul>"
+            + "".join(tables) + "</details>")
 
 
 def entities(sanctions_state: dict, screening_state: dict, model: dict) -> tuple[list[dict], dict]:
