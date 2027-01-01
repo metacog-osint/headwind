@@ -32,6 +32,31 @@
     return Math.round(f.share_high * 100) + "% abnormally high, " + Math.round(f.share_moderate * 100) +
       "% moderately high (median " + (f.median > 0 ? "+" : "") + Number(f.median).toFixed(2) + ", " + f.series + " series)";
   }
+  // What stopped a reading, in plain words: a source's error is recorded as Python states it ("<urlopen error [Errno
+  // 110] Connection timed out>"), and the data files keep it that way. Text before and after the error stays.
+  var ERROR_TEXT = /(?:\b\w*(?:Error|Exception|Timeout|Refused|Aborted|Reset|Disconnected|BadZipFile|IncompleteRead|BadStatusLine)\b: ?|<urlopen error|\[Errno|HTTP Error \d)[\s\S]*?(?=\); |$)/;
+  var ERROR_WORDS = [
+    [/certificate|\bSSL/i, "the site's security certificate could not be checked"],
+    [/Errno 11001|Errno -[235]\b|getaddrinfo|name resolution|name or service/i, "the site's address could not be found"],
+    [/Errno 111\b|refused/i, "the site refused the connection"],
+    [/Errno 110\b|timed? ?out|past its time limit/i, "the site did not answer in time"],
+    [/Errno 10[1-4]\b|unreachable|reset by peer|aborted|closed connection|Disconnected|IncompleteRead|EOF occurred/i, "the connection was lost"]
+  ];
+  // Python's own messages, which can arrive without the name of their error.
+  var CODE_WORDS = /has no attribute|not subscriptable|not iterable|index out of range|invalid literal|unpack|codec can't|Expecting value|not well-formed|mismatched tag|no element found|not a zip file|^['"][^'"]*['"]$/;
+  function plainError(text) {
+    text = String(text === null || text === undefined ? "" : text).trim();
+    function words(found) {
+      var http = /HTTP Error (\d{3})/.exec(found);
+      if (http) { return "the site answered with error " + http[1]; }
+      for (var i = 0; i < ERROR_WORDS.length; i++) { if (ERROR_WORDS[i][0].test(found)) { return ERROR_WORDS[i][1]; } }
+      var own = /^(?:ValueError|RuntimeError): ?([\s\S]+)$/.exec(found);     // Headwind's own sentence
+      return own && !CODE_WORDS.test(own[1]) && !ERROR_TEXT.test(own[1]) ? own[1] : "the reply was not in the form Headwind expects";
+    }
+    if (ERROR_TEXT.test(text)) { return text.replace(ERROR_TEXT, words); }
+    return CODE_WORDS.test(text) ? "the reply was not in the form Headwind expects" : text;
+  }
+  function plainErrors(list) { return list.map(plainError).join("; "); }
   function rate(v) { return v === null || v === undefined ? "" : Math.round(v * 100) + "%"; }
   // Readings whose change is a new unit or currency in the source's file, not a move (headwind/stats.py UNIT_JUMP).
   function heldNote(s, food, names) {
@@ -60,12 +85,21 @@
       return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
     } catch (e) { return iso; }
   }
+  // Each cell carries its column's name, which the widest tables show beside the value on a phone (style.css). A cell
+  // of more than 14 characters may wrap, and on a phone so may a shorter one with a space in it. A number or a date
+  // stays on one line.
+  function wraps(c) {
+    var text = String(c).replace(/<[^>]*>/g, "").trim();
+    return text.length > 14 ? ' class="wraps"' : text.indexOf(" ") >= 0 ? ' class="wraps-narrow"' : "";
+  }
   function table(id, head, rows) {
     var el = document.getElementById(id);
     if (!el) { return; }
     if (!rows.length) { el.outerHTML = '<p class="small muted">No data.</p>'; return; }
     el.innerHTML = "<thead><tr>" + head.map(function (h) { return "<th scope=\"col\">" + esc(h) + "</th>"; }).join("") +
-      "</tr></thead><tbody>" + rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody>";
+      "</tr></thead><tbody>" + rows.map(function (r) { return "<tr>" + r.map(function (c, i) {
+        return "<td" + wraps(c) + ' data-label="' + esc(head[i]) + '">' + c + "</td>";
+      }).join("") + "</tr>"; }).join("") + "</tbody>";
   }
 
   // Elsewhere today: the watched countries, strongest first (readings outside the normal range and HW-WP-2
@@ -253,7 +287,7 @@
     var lists = s.sanctions_lists || [];
     document.getElementById("sanction-lists").innerHTML = lists.map(function (l) {
       var types = Object.keys(l.by_type || {}).map(function (k) { return k + " " + Number(l.by_type[k]).toLocaleString(); }).join(", ");
-      var note = l.error ? " Not read on the last run (" + when(l.failed_at) + "): " + l.error + ". These figures are from the reading before." : "";
+      var note = l.error ? " The last run (" + when(l.failed_at) + ") could not read this list: " + plainError(l.error) + ". These figures are from the last good reading, " + when(l.checked_at) + "." : "";
       return '<div class="row"><div class="row-title"><span><a href="' + href(l.url) + '" rel="noopener">' + esc(l.name) + '</a></span><span class="badge">' + esc(Number(l.total).toLocaleString()) + ' entries</span></div><div class="small muted">' +
         esc(types + ". Read " + when(l.checked_at) + "; compared since " + when(l.baseline_set_at) + "." + note) + "</div></div>";
     }).join("") || '<p class="small muted">No list has been read yet.</p>';
@@ -393,7 +427,7 @@
     document.getElementById("scotus-tracked").innerHTML = st.map(function (t) {
       var last = t.last_entry || {};
       return '<div class="row"><div class="row-title"><span><a href="' + href(t.url || "") + '" rel="noopener">No. ' + esc(t.docket) + "</a>: " + esc((t.petitioner || "") + " v. " + (t.respondent || "")) + '</span><span class="badge">tariff authority</span></div><div class="small muted">' +
-        esc((t.decided ? "Decided " + t.decided + ": " + (t.decision || "") + " " : "Not decided. ") + (last.date ? "Newest docket entry " + last.date + ": " + last.text : "") + (t.error ? " Not read on the last run: " + t.error : "")) + "</div></div>";
+        esc((t.decided ? "Decided " + t.decided + ": " + (t.decision || "") + " " : "Not decided. ") + (last.date ? "Newest docket entry " + last.date + ": " + last.text : "") + (t.error ? " Not read on the last run: " + plainError(t.error) + "." : "")) + "</div></div>";
     }).join("");
     var soShown = 12;
     function soRow(o) {
@@ -402,7 +436,7 @@
     }
     // The newest soShown opinions, then "Show all N" with a find box (tic-fold.js).
     document.getElementById("scotus-opinions").innerHTML = so.length ? '<div data-tic-fold="' + soShown + '" data-tic-fold-find>' + so.map(soRow).join("") + "</div>" +
-      ((s.scotus_errors || []).length ? '<p class="small muted">' + esc("Not read on the last run: " + s.scotus_errors.join("; ")) + "</p>" : "")
+      ((s.scotus_errors || []).length ? '<p class="small muted">' + esc("Not read on the last run: " + plainErrors(s.scotus_errors) + ".") + "</p>" : "")
       : '<p class="small muted">No opinion read yet.</p>';
 
     var uj = s.uksc_judgments || [], us = s.uksc_sitemap || {}, ujShown = 12;
@@ -415,7 +449,7 @@
     document.getElementById("uksc-judgments").innerHTML = (uj.length ? '<div data-tic-fold="' + ujShown + '" data-tic-fold-find>' + uj.map(ujRow).join("") + "</div>"
       : '<p class="small muted">No judgment read yet.</p>') +
       (us.pending ? '<p class="small muted">' + esc(us.pending + " case pages are still to be read; the list fills in on the next runs.") + "</p>" : "") +
-      ((s.uksc_errors || []).length ? '<p class="small muted">' + esc("Not read on the last run: " + s.uksc_errors.join("; ")) + "</p>" : "");
+      ((s.uksc_errors || []).length ? '<p class="small muted">' + esc("Not read on the last run: " + plainErrors(s.uksc_errors) + ".") + "</p>" : "");
 
     var cj = s.cjeu_judgments || [], cr = s.cjeu_read || {}, cjShown = 12;
     function cjRow(j) {
@@ -497,7 +531,7 @@
             esc(Number(x.hhi).toLocaleString()), esc(x.eu ? x.eu.list : "")];
         }));
       } else {
-        document.getElementById("world-note").textContent = wd.status === "failed" ? "The world production table was not read on the last run: " + (wd.error || "") : "Not read yet.";
+        document.getElementById("world-note").textContent = wd.status === "failed" ? "The world production table was not read on the last run" + (wd.error ? ": " + plainError(wd.error) : "") + "." : "Not read yet.";
         table("world-table", [], []);
       }
     } else {
@@ -571,8 +605,8 @@
         var e = health[h], good = e.state === "fresh" || e.state === "up";
         var bits = [e.detail];
         if (e.data_as_of) { bits.push("newest data " + e.data_as_of); }
-        if (e.state === "failing") { bits.push("not read since " + (e.last_ok ? when(e.last_ok) : "it began") + (e.failures > 1 ? " (" + e.failures + " runs)" : "")); }
-        (e.warnings || []).forEach(function (w) { bits.push("note: " + w); });
+        if (e.state === "failing") { bits.push("not read since " + (e.last_ok ? when(e.last_ok) : "it began") + (e.failures > 1 ? " (" + e.failures + " runs)" : "") + (e.error ? ", because " + plainError(e.error) : "")); }
+        (e.warnings || []).forEach(function (w) { bits.push("note: " + plainError(w)); });
         return '<div class="small"><span class="badge ' + (good ? "" : "badge-warn") + '">' + esc(stateText[e.state] || e.state) + "</span> " + esc(h) + ": " + esc(bits.filter(Boolean).join("; ")) + "</div>";
       }).join("");
       return '<div class="row"><div class="row-title"><span>' + esc(labels[k] || k) + '</span><span class="badge ' + (ok ? "" : "badge-warn") + '">' + esc(ok ? "current" : "not current") + '</span></div><div class="small muted">' + esc(note) + "</div>" + subs + "</div>";
